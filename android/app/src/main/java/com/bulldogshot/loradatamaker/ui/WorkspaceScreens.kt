@@ -316,7 +316,7 @@ fun ScraperScreen(
         "playwright-site",
     )
     val target = targetText.toIntOrNull()
-    val canStart = ready && !installing && !scraping &&
+    val canStart = ready && !runtimeStatus.webUiActive && !installing && !scraping &&
         selectedDataset != null && query.isNotBlank() &&
         target != null && target in 1..2000 &&
         (!browserRequired || runtimeStatus.browserReady)
@@ -374,7 +374,7 @@ fun ScraperScreen(
                 }
             }
             !ready -> {
-                Button(onClick = onInstallRuntime, modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = onInstallRuntime, enabled = !runtimeStatus.webUiActive, modifier = Modifier.fillMaxWidth()) {
                     Text(if (runtimeStatus.phase == BackendPhase.Failed) "Retry full setup" else "Install All · PRoot + Core Engines")
                 }
             }
@@ -389,7 +389,7 @@ fun ScraperScreen(
                 )
 
                 if (!runtimeStatus.browserReady) {
-                    OutlinedButton(onClick = onInstallRuntime, modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = onInstallRuntime, enabled = !runtimeStatus.webUiActive, modifier = Modifier.fillMaxWidth()) {
                         Text("Retry Chromium / Playwright setup")
                     }
                 }
@@ -600,7 +600,8 @@ fun PipelineScreen(
             }
         }
         val selectedDataset = state.datasets.firstOrNull { it.id == selectedDatasetId }
-        val busy = runtimeStatus.phase in setOf(
+        var datasetMenuExpanded by rememberSaveable { mutableStateOf(false) }
+        val busy = runtimeStatus.webUiActive || runtimeStatus.phase in setOf(
             BackendPhase.Installing, BackendPhase.Starting, BackendPhase.Running,
             BackendPhase.Scraping, BackendPhase.Stopping,
         )
@@ -609,12 +610,28 @@ fun PipelineScreen(
         if (selectedDataset == null) {
             InfoPanel("No dataset selected", "Create a dataset or import images in the Datasets tab before running processing stages.")
         } else {
-            OutlinedButton(
-                onClick = { selectedDatasetId = state.datasets.firstOrNull { it.id != selectedDatasetId }?.id ?: selectedDatasetId },
-                modifier = Modifier.fillMaxWidth(),
-                enabled = state.datasets.size > 1 && !busy,
-            ) {
-                Text("Project: ${selectedDataset.name} · tap to switch")
+            Box {
+                OutlinedButton(
+                    onClick = { datasetMenuExpanded = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = state.datasets.isNotEmpty() && !busy,
+                ) {
+                    Text("Project: ${selectedDataset.name}")
+                }
+                DropdownMenu(
+                    expanded = datasetMenuExpanded,
+                    onDismissRequest = { datasetMenuExpanded = false },
+                ) {
+                    state.datasets.forEach { dataset ->
+                        DropdownMenuItem(
+                            text = { Text(dataset.name) },
+                            onClick = {
+                                selectedDatasetId = dataset.id
+                                datasetMenuExpanded = false
+                            },
+                        )
+                    }
+                }
             }
             Button(
                 onClick = {
@@ -709,8 +726,10 @@ fun FullStudioScreen(
 
     LaunchedEffect(runtimeStatus.webUiActive) {
         if (runtimeStatus.webUiActive) {
-            delay(1800)
-            webView?.reload()
+            repeat(12) {
+                delay(1000)
+                if (!pageLoaded) webView?.reload()
+            }
         }
     }
     DisposableEffect(Unit) {
