@@ -113,7 +113,9 @@ fun WebUiScreen(onStop: () -> Unit) {
                     settings.domStorageEnabled = true
                     settings.databaseEnabled = true
                     settings.allowFileAccess = false
-                    settings.allowContentAccess = false
+                    // Android's document picker returns content:// URIs for file uploads.
+                    // This WebView is restricted to the app's loopback-only WebUI.
+                    settings.allowContentAccess = true
                     settings.javaScriptCanOpenWindowsAutomatically = false
                     settings.setSupportMultipleWindows(false)
                     settings.mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW

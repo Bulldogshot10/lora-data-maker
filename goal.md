@@ -565,3 +565,8 @@ The user explicitly requested a new branch and a full Android APK for this repos
 - Added a best-effort first-run install for the existing `caption-vlm` extra inside Debian: `build-essential`, `cmake`, `pkg-config`, `python3-dev`, `libopenblas-dev`, then `llama-cpp-python` with `GGML_BLAS=ON`, `GGML_BLAS_VENDOR=OpenBLAS`, and two parallel CMake jobs.
 - The step logs a non-fatal message if compilation fails; deterministic captions, Gemini/OpenAI-compatible API captions, and the core dataset pipeline remain available. This does not prove local GGUF inference on device; a first-run ARM64 validation using an actual GGUF/mmproj pair is still needed.
 - CI compile/test and APK build are being rerun after this bootstrap change.
+
+### Android document-picker upload correction (2026-12-05)
+- Run #23 on commit `0105898d4fea4cdad18a27ea0860ed62b525e5b4` passed the Python compile/core suite, Android unit tests, `:app:assembleDebug`, and artifact upload. The local GGUF VLM bootstrap is compiled into the app as a best-effort first-run step.
+- Static audit found the main WebUI WebView explicitly disabled content-provider URL access even though Android's file picker returns `content://` URIs. The setting is now enabled only on the WebView restricted to the loopback-only local UI; filesystem file access remains disabled. This is required for image/GGUF/WireGuard file uploads through Android's document picker.
+- Rebuild CI after this final WebView upload fix. No physical-device upload or first-boot test is claimed.

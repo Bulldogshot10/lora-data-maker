@@ -51,7 +51,7 @@ First setup requires an internet connection and several gigabytes of free space 
 ## Android-specific behavior
 
 - Target architecture is arm64-v8a. The APK does not include x86 or 32-bit ARM PRoot binaries.
-- The WebView file picker is connected to Android's document picker. This keeps existing image, GGUF, and WireGuard upload controls usable from Android.
+- The WebView file picker is connected to Android's document picker. Content-provider access is enabled only on the loopback-only WebUI WebView so `content://` upload URIs work; filesystem `file://` access remains disabled. Existing image, GGUF, and WireGuard upload controls therefore use Android's document picker.
 - WebUI downloads are written to Android's Downloads collection.
 - The WebUI and browser listeners stay inside the app process or on loopback. The backend is not exposed on the LAN. Cookies transferred from Android WebView are stored as plaintext in app-private storage with owner-only file permissions and a 30-day local expiry; the transfer occurs only after the user presses **Use session**.
 - Google/Bing image scraping and `playwright-site` use headless Debian Chromium. The APK includes a native Android sign-in WebView: sign in to an HTTPS page, tap **Use session**, and the app transfers the selected host's cookies to a private seed file that the Debian browser imports before capture. Cookie transfer is explicit and authenticated with an app-private token. This is not a full Chromium desktop session; sites that block embedded WebViews, require browser-bound passkeys, or bind sessions to device fingerprints may still reject it.
