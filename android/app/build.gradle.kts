@@ -36,7 +36,7 @@ android {
         }
     }
 
-    sourceSets.getByName("main").assets.srcDir(backendAssets)
+    sourceSets.getByName("main").assets.srcDir(backendAssets.get().asFile)
     buildFeatures {
         compose = true
     }

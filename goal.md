@@ -542,3 +542,8 @@ The user explicitly requested a new branch and a full Android APK for this repos
 ### Android SDK workflow correction (2026-12-05)
 - Workflow run `47508743476` on `a547e8d5e22865b2722df006ab5d51807aa7b3d1`: Python compile and core test step passed; Java setup passed; Android SDK setup failed in `android-actions/setup-android@v3` while running `sdkmanager tools`, with the exact error `Warning: Failed to find package 'tools'`.
 - The SDK action is updated to v4 and explicitly requests `platform-tools`, avoiding the removed legacy `tools` SDK package. Gradle build and Android tests have not yet run.
+
+### Gradle and WebView audit follow-up (2026-12-05)
+- Workflow run `47508977970` passed Python compile/core tests, Java, Android SDK, Gradle setup, and PRoot submodule verification, then failed during Gradle configuration at `android/app/build.gradle.kts:39`: AGP 9 rejects adding a `Provider<Directory>` directly via Android `SourceSet.assets.srcDir`. The app now passes the resolved generated asset directory as a `File`; the ZIP-producing task remains a `preBuild` dependency.
+- Static UI review also found that `DisposableEffect(webView)` would dispose/destroy the WebView when the factory first assigns it, and BackHandler was keyed to a non-observable `canGoBack()` call. Changed disposal to a stable effect and added Compose state updated by `WebViewClient.onPageFinished`.
+- The Android Gradle build has not passed yet; rerun after these fixes.

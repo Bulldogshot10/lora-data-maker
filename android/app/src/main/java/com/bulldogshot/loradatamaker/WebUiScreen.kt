@@ -53,6 +53,7 @@ fun WebUiScreen(onStop: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var webView by remember { mutableStateOf<WebView?>(null) }
+    var canGoBack by remember { mutableStateOf(false) }
     var uploadCallback by remember { mutableStateOf<ValueCallback<Array<Uri>>?>(null) }
 
     val filePicker = rememberLauncherForActivityResult(
@@ -65,17 +66,23 @@ fun WebUiScreen(onStop: () -> Unit) {
         )
     }
 
-    BackHandler(enabled = webView?.canGoBack() == true) {
-        webView?.goBack()
+    BackHandler(enabled = canGoBack) {
+        webView?.let { current ->
+            if (current.canGoBack()) {
+                current.goBack()
+                canGoBack = current.canGoBack()
+            } else {
+                canGoBack = false
+            }
+        }
     }
 
-    DisposableEffect(webView) {
+    DisposableEffect(Unit) {
         onDispose {
             webView?.stopLoading()
             webView?.webChromeClient = null
             webView?.webViewClient = null
             webView?.destroy()
-            webView = null
             uploadCallback?.onReceiveValue(null)
             uploadCallback = null
         }
@@ -114,6 +121,10 @@ fun WebUiScreen(onStop: () -> Unit) {
                     settings.safeBrowsingEnabled = true
 
                     webViewClient = object : WebViewClient() {
+                        override fun onPageFinished(view: WebView?, url: String?) {
+                            canGoBack = view?.canGoBack() == true
+                        }
+
                         override fun shouldOverrideUrlLoading(
                             view: WebView?,
                             request: WebResourceRequest,
