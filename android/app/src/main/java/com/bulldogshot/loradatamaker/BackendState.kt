@@ -21,6 +21,7 @@ data class BackendStatus(
     val runtimeReady: Boolean = false,
     val browserReady: Boolean = false,
     val engineReady: Boolean = false,
+    val webUiActive: Boolean = false,
 )
 
 object BackendState {
@@ -60,6 +61,17 @@ object BackendState {
                 runtimeReady = installed,
                 browserReady = browserInstalled,
                 engineReady = enginesInstalled,
+            )
+        }
+    }
+
+    fun setWebUiActive(active: Boolean, message: String? = null) {
+        mutable.update {
+            it.copy(
+                webUiActive = active,
+                phase = if (active) BackendPhase.Running else if (it.runtimeReady) BackendPhase.Ready else BackendPhase.Missing,
+                message = message ?: if (active) "Full Studio is running at http://127.0.0.1:8787" else "Full Studio stopped.",
+                error = null,
             )
         }
     }
