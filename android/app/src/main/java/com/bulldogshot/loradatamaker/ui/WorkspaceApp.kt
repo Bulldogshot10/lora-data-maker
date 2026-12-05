@@ -17,8 +17,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
+import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.NavDisplay
 import com.bulldogshot.loradatamaker.BackendPhase
 import com.bulldogshot.loradatamaker.BackendStatus
@@ -45,9 +45,9 @@ fun WorkspaceApp(
     onShareTrace: () -> Unit,
 ) {
     val backStack = remember {
-        mutableStateListOf<NavKey>(WorkspaceDestination.OVERVIEW)
+        mutableStateListOf<NavKey>(OverviewDestination)
     }
-    val current = backStack.lastOrNull() ?: WorkspaceDestination.OVERVIEW
+    val current = backStack.lastOrNull()
 
     LaunchedEffect(runtimeStatus.phase, runtimeStatus.message) {
         if (runtimeStatus.phase == BackendPhase.Ready &&
@@ -63,56 +63,56 @@ fun WorkspaceApp(
                 icon = {
                     Icon(
                         Icons.Outlined.Dashboard,
-                        contentDescription = WorkspaceDestination.OVERVIEW.description,
+                        contentDescription = OverviewDestination.description,
                     )
                 },
-                label = { Text(WorkspaceDestination.OVERVIEW.title) },
-                selected = current == WorkspaceDestination.OVERVIEW,
-                onClick = { backStack.select(WorkspaceDestination.OVERVIEW) },
+                label = { Text(OverviewDestination.title) },
+                selected = current == OverviewDestination,
+                onClick = { backStack.select(OverviewDestination) },
             )
             item(
                 icon = {
                     Icon(
                         Icons.Outlined.FolderOpen,
-                        contentDescription = WorkspaceDestination.DATASETS.description,
+                        contentDescription = DatasetsDestination.description,
                     )
                 },
-                label = { Text(WorkspaceDestination.DATASETS.title) },
-                selected = current == WorkspaceDestination.DATASETS,
-                onClick = { backStack.select(WorkspaceDestination.DATASETS) },
+                label = { Text(DatasetsDestination.title) },
+                selected = current == DatasetsDestination,
+                onClick = { backStack.select(DatasetsDestination) },
             )
             item(
                 icon = {
                     Icon(
                         Icons.Outlined.TravelExplore,
-                        contentDescription = WorkspaceDestination.SCRAPER.description,
+                        contentDescription = ScraperDestination.description,
                     )
                 },
-                label = { Text(WorkspaceDestination.SCRAPER.title) },
-                selected = current == WorkspaceDestination.SCRAPER,
-                onClick = { backStack.select(WorkspaceDestination.SCRAPER) },
+                label = { Text(ScraperDestination.title) },
+                selected = current == ScraperDestination,
+                onClick = { backStack.select(ScraperDestination) },
             )
             item(
                 icon = {
                     Icon(
                         Icons.Outlined.Tune,
-                        contentDescription = WorkspaceDestination.PIPELINE.description,
+                        contentDescription = PipelineDestination.description,
                     )
                 },
-                label = { Text(WorkspaceDestination.PIPELINE.title) },
-                selected = current == WorkspaceDestination.PIPELINE,
-                onClick = { backStack.select(WorkspaceDestination.PIPELINE) },
+                label = { Text(PipelineDestination.title) },
+                selected = current == PipelineDestination,
+                onClick = { backStack.select(PipelineDestination) },
             )
             item(
                 icon = {
                     Icon(
                         Icons.Outlined.Settings,
-                        contentDescription = WorkspaceDestination.SETTINGS.description,
+                        contentDescription = SettingsDestination.description,
                     )
                 },
-                label = { Text(WorkspaceDestination.SETTINGS.title) },
-                selected = current == WorkspaceDestination.SETTINGS,
-                onClick = { backStack.select(WorkspaceDestination.SETTINGS) },
+                label = { Text(SettingsDestination.title) },
+                selected = current == SettingsDestination,
+                onClick = { backStack.select(SettingsDestination) },
             )
         },
         navigationSuiteColors = NavigationSuiteDefaults.colors(
@@ -128,48 +128,44 @@ fun WorkspaceApp(
             onBack = {
                 if (backStack.size > 1) backStack.removeAt(backStack.lastIndex)
             },
-            entryProvider = { key ->
-                when (key) {
-                    WorkspaceDestination.OVERVIEW ->
-                        NavEntry(key) { OverviewScreen(state, viewModel::refresh) }
-                    WorkspaceDestination.DATASETS ->
-                        NavEntry(key) {
-                            DatasetsScreen(
-                                datasets = state.datasets,
-                                loading = state.loading,
-                                creating = state.creatingDataset,
-                                importingDatasetId = state.importingDatasetId,
-                                error = state.error,
-                                onRefresh = viewModel::refresh,
-                                onCreate = viewModel::createDataset,
-                                onImport = viewModel::importImages,
-                            )
-                        }
-                    WorkspaceDestination.SCRAPER ->
-                        NavEntry(key) {
-                            ScraperScreen(
-                                state = state,
-                                runtimeStatus = runtimeStatus,
-                                traceFilePath = traceFilePath,
-                                onInstallRuntime = onInstallRuntime,
-                                onCancelOperation = onCancelOperation,
-                                onStartScrape = onStartScrape,
-                                onShareTrace = onShareTrace,
-                            )
-                        }
-                    WorkspaceDestination.PIPELINE ->
-                        NavEntry(key) { PipelineScreen(state) }
-                    WorkspaceDestination.SETTINGS ->
-                        NavEntry(key) {
-                            SettingsScreen(
-                                state = state,
-                                runtimeStatus = runtimeStatus,
-                                traceFilePath = traceFilePath,
-                                onRefresh = viewModel::refresh,
-                                onShareTrace = onShareTrace,
-                            )
-                        }
-                    else -> NavEntry(key) { OverviewScreen(state, viewModel::refresh) }
+            entryProvider = entryProvider {
+                entry<OverviewDestination> {
+                    OverviewScreen(state, viewModel::refresh)
+                }
+                entry<DatasetsDestination> {
+                    DatasetsScreen(
+                        datasets = state.datasets,
+                        loading = state.loading,
+                        creating = state.creatingDataset,
+                        importingDatasetId = state.importingDatasetId,
+                        error = state.error,
+                        onRefresh = viewModel::refresh,
+                        onCreate = viewModel::createDataset,
+                        onImport = viewModel::importImages,
+                    )
+                }
+                entry<ScraperDestination> {
+                    ScraperScreen(
+                        state = state,
+                        runtimeStatus = runtimeStatus,
+                        traceFilePath = traceFilePath,
+                        onInstallRuntime = onInstallRuntime,
+                        onCancelOperation = onCancelOperation,
+                        onStartScrape = onStartScrape,
+                        onShareTrace = onShareTrace,
+                    )
+                }
+                entry<PipelineDestination> {
+                    PipelineScreen(state)
+                }
+                entry<SettingsDestination> {
+                    SettingsScreen(
+                        state = state,
+                        runtimeStatus = runtimeStatus,
+                        traceFilePath = traceFilePath,
+                        onRefresh = viewModel::refresh,
+                        onShareTrace = onShareTrace,
+                    )
                 }
             },
         )
