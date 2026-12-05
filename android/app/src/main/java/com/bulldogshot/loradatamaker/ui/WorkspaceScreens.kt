@@ -80,7 +80,11 @@ import com.bulldogshot.loradatamaker.WorkspaceUiState
 import com.bulldogshot.loradatamaker.core.DatasetSummary
 
 @Composable
-fun OverviewScreen(state: WorkspaceUiState, onRefresh: () -> Unit) {
+fun OverviewScreen(
+    state: WorkspaceUiState,
+    runtimeStatus: BackendStatus,
+    onRefresh: () -> Unit,
+) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -114,7 +118,7 @@ fun OverviewScreen(state: WorkspaceUiState, onRefresh: () -> Unit) {
                     StatusPill(if (state.capabilities != null) "ONLINE" else "INITIALIZING", state.capabilities != null)
                 }
                 Text(
-                    "C++ owns dataset storage and native processing. Python is isolated to browser scraping.",
+                    "C++ owns private dataset indexing and image import. The full preparation pipeline and browser automation run in the isolated Debian PRoot workspace.",
                     style = MaterialTheme.typography.bodyLarge,
                 )
                 if (state.loading) {
@@ -150,14 +154,14 @@ fun OverviewScreen(state: WorkspaceUiState, onRefresh: () -> Unit) {
                 state.capabilities?.datasetManager == "ready",
             )
             EngineStatusRow(
-                "Processing engine",
-                "OpenCV / libvips native adapters",
-                state.capabilities?.let { it.opencvLinked || it.libvipsLinked } == true,
+                "PRoot processing stack",
+                "OpenCV, libvips, and image-quality dependencies in Debian",
+                runtimeStatus.engineReady,
             )
             EngineStatusRow(
-                "AI engine",
-                "ONNX Runtime / llama.cpp adapters",
-                state.capabilities?.let { it.onnxRuntimeLinked || it.llamaCppLinked } == true,
+                "AI runtime stack",
+                "ONNX Runtime, llama.cpp, and local VLM support in Debian",
+                runtimeStatus.engineReady,
             )
         }
         Text(
@@ -887,7 +891,7 @@ fun SettingsScreen(
         EnginePanel(
             icon = { Icon(Icons.Outlined.Terminal, contentDescription = null) },
             title = "Debian PRoot",
-            subtitle = "Python is reserved for browser scraping.",
+            subtitle = "Full dataset pipeline, browser automation, and runtime dependencies in private Debian PRoot.",
             status = if (runtimeStatus.runtimeReady) "READY" else "NOT INSTALLED",
             positive = runtimeStatus.runtimeReady,
         )
