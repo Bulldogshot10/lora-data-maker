@@ -65,6 +65,7 @@ fun WorkspaceApp(
     onCancelOperation: () -> Unit,
     onStartScrape: (String, String, String, Int) -> Unit,
     onShareTrace: () -> Unit,
+    onRunPipeline: (String, String, List<String>) -> Unit,
 ) {
     val backStack = remember {
         mutableStateListOf<NavKey>(OverviewDestination)
@@ -183,6 +184,7 @@ fun WorkspaceApp(
                         runtimeStatus = runtimeStatus,
                         onInstallRuntime = onInstallRuntime,
                         onCancelOperation = onCancelOperation,
+                        onRunPipeline = onRunPipeline,
                     )
                 }
                 entry<SettingsDestination> {
