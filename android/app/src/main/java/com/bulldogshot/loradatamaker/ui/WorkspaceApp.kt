@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.TravelExplore
 import androidx.compose.material.icons.outlined.Tune
@@ -50,6 +51,11 @@ private data object PipelineDestination : WorkspaceDestination {
     override val description = "Processing and AI engines"
 }
 
+private data object StudioDestination : WorkspaceDestination {
+    override val title = "Full Studio"
+    override val description = "Complete dataset preparation workspace"
+}
+
 private data object SettingsDestination : WorkspaceDestination {
     override val title = "Settings"
     override val description = "Runtime settings and diagnostics"
@@ -66,6 +72,8 @@ fun WorkspaceApp(
     onStartScrape: (String, String, String, Int) -> Unit,
     onShareTrace: () -> Unit,
     onRunPipeline: (String, String, List<String>) -> Unit,
+    onStartWebUi: () -> Unit,
+    onStopWebUi: () -> Unit,
 ) {
     val backStack = remember {
         mutableStateListOf<NavKey>(OverviewDestination)
@@ -129,6 +137,17 @@ fun WorkspaceApp(
             item(
                 icon = {
                     Icon(
+                        Icons.Outlined.Language,
+                        contentDescription = StudioDestination.description,
+                    )
+                },
+                label = { Text(StudioDestination.title) },
+                selected = current == StudioDestination,
+                onClick = { backStack.select(StudioDestination) },
+            )
+            item(
+                icon = {
+                    Icon(
                         Icons.Outlined.Settings,
                         contentDescription = SettingsDestination.description,
                     )
@@ -185,6 +204,13 @@ fun WorkspaceApp(
                         onInstallRuntime = onInstallRuntime,
                         onCancelOperation = onCancelOperation,
                         onRunPipeline = onRunPipeline,
+                    )
+                }
+                entry<StudioDestination> {
+                    FullStudioScreen(
+                        runtimeStatus = runtimeStatus,
+                        onStartWebUi = onStartWebUi,
+                        onStopWebUi = onStopWebUi,
                     )
                 }
                 entry<SettingsDestination> {
