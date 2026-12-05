@@ -1,12 +1,20 @@
 from __future__ import annotations
 
+import importlib.util
 import io
 import json
 from pathlib import Path
 
 import pytest
 
-from tools.android_scraper_worker import load_job, resolve_job_file, run_job
+WORKER_PATH = Path(__file__).resolve().parents[1] / "tools" / "android_scraper_worker.py"
+SPEC = importlib.util.spec_from_file_location("android_scraper_worker", WORKER_PATH)
+assert SPEC is not None and SPEC.loader is not None
+WORKER = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(WORKER)
+load_job = WORKER.load_job
+resolve_job_file = WORKER.resolve_job_file
+run_job = WORKER.run_job
 
 
 def make_job(tmp_path: Path, *, job_id: str = "a" * 32) -> tuple[Path, Path]:
