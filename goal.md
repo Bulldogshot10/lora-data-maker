@@ -517,3 +517,10 @@ The user explicitly requested a new branch and a full Android APK for this repos
 2. Inspect GitHub Actions for the new branch commit. Fix failures from the actual logs, then rerun.
 3. If CI passes, retrieve the exact APK artifact and report its link/size.
 4. Install on a real arm64 Android device and execute the validation matrix above. Update this checkpoint with exact test/build/device results.
+
+
+### Follow-up audit correction (2026-12-05)
+- The Debian cookie seed now uses the root HTTPS origin for the same host, so a session captured on `/login` is also available when scraping a different path such as `/gallery`. A regression assertion covers the root-origin cookie URL.
+- The Android build checkout now initializes only the top-level `android/vendor/proot-host` submodule. The upstream PRoot repository contains unrelated nested vendor submodules (including Samba, Bionic, and musl); its Android engine module builds from the checked-in native JNI libraries and PTY JNI CMake source, so those nested repositories are not required. Build docs match this non-recursive checkout.
+- The setup UI now exposes a cancel action during Debian installation/startup.
+- No Gradle/Python/device validation has completed yet. The first workflow attempt was cancelled by a follow-up push while still in checkout; validate the newest commit's Actions run.

@@ -69,6 +69,7 @@ def test_android_browser_session_is_saved_in_private_host_scoped_file(tmp_path: 
     assert stored["url"] == "https://www.example.com/gallery"
     assert [item["name"] for item in stored["cookies"]] == ["sessionid", "theme"]
     assert stored["cookies"][0]["value"] == "secret-cookie-value"
+    assert stored["cookies"][0]["url"] == "https://www.example.com/"
     assert "path" not in stored["cookies"][0]
     assert destination.stat().st_mode & 0o777 == 0o600
 

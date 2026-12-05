@@ -4500,6 +4500,14 @@ def create_app(
         if not 1 <= len(cookies) <= 300:
             raise HTTPException(400, "browser-session must contain between 1 and 300 cookies")
 
+        try:
+            host_name = parsed.hostname.encode("idna").decode("ascii").lower()
+        except UnicodeError as exc:
+            raise HTTPException(400, "browser-session hostname is invalid") from exc
+        if not re.fullmatch(r"[a-z0-9.-]{1,253}", host_name):
+            raise HTTPException(400, "browser-session hostname is invalid")
+        cookie_origin = f"https://{host_name}/"
+
         normalized_cookies: list[dict[str, Any]] = []
         total_bytes = 0
         for item in cookies:
@@ -4520,15 +4528,11 @@ def create_app(
             normalized_cookies.append({
                 "name": name,
                 "value": value,
-                "url": page_url.strip(),
+                "url": cookie_origin,
                 "secure": True,
                 "httpOnly": False,
                 "expires": time.time() + (30 * 24 * 60 * 60),
             })
-
-        host_name = parsed.hostname.encode("idna").decode("ascii").lower()
-        if not re.fullmatch(r"[a-z0-9.-]{1,253}", host_name):
-            raise HTTPException(400, "browser-session hostname is invalid")
 
         session_dir = Path.home() / ".config" / "lora-data-maker" / "android-browser-sessions"
         if session_dir.is_symlink():

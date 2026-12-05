@@ -20,10 +20,12 @@ The Android app passes browser and dataset operations to the Python backend. It 
 The external PRoot engine is pinned as a git submodule at `android/vendor/proot-host`. Clone with submodules:
 
 ```bash
-git clone --recurse-submodules https://github.com/Bulldogshot10/lora-data-maker.git
+git clone https://github.com/Bulldogshot10/lora-data-maker.git
 cd lora-data-maker
 git checkout android/termux-companion
-git submodule update --init --recursive
+# Initialize the Android PRoot engine only. Its unrelated native vendor
+# submodules are not required to compile the Android wrapper module.
+git submodule update --init android/vendor/proot-host
 cd android
 ./gradlew :app:testDebugUnitTest :app:assembleDebug
 ```
