@@ -203,8 +203,17 @@ class DebianRuntime(
             LLAMA_SERVER="$(find /opt/llama.cpp/b13007 -type f -name llama-server -perm /111 | head -n 1)"
             test -n "$LLAMA_CLI"
             test -n "$LLAMA_SERVER"
+            LLAMA_LIB_DIR="$(dirname "$(find /opt/llama.cpp/b13007 -name 'libllama.so*' -print -quit)")"
+            if [ -d "$LLAMA_LIB_DIR" ]; then
+                printf '%s\\n' "$LLAMA_LIB_DIR" > /etc/ld.so.conf.d/llama-cpp.conf
+                ldconfig
+            fi
             ln -sf "$LLAMA_CLI" /usr/local/bin/llama-cli
             ln -sf "$LLAMA_SERVER" /usr/local/bin/llama-server
+            if ldd "$LLAMA_CLI" 2>/dev/null | grep -q "not found"; then
+                ldd "$LLAMA_CLI"
+                exit 1
+            fi
             llama-cli --version
             llama-server --version
             touch /opt/lora-data-maker/.engines-ready
