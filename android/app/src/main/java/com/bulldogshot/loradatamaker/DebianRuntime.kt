@@ -183,10 +183,15 @@ class DebianRuntime(
             set -e
             export DEBIAN_FRONTEND=noninteractive
             apt-get update
-            apt-get install -y --no-install-recommends python3-opencv python3-numpy libopencv-dev libvips-dev libvips-tools libopenblas0 libgomp1 ca-certificates curl
-            /opt/lora-data-maker/.venv/bin/python -m pip install --no-cache-dir -e '/opt/lora-data-maker[web,tagger,quality,caption-onnx,playwright-linux,chromium]'
-            /opt/lora-data-maker/.venv/bin/python -c "import cv2, numpy, onnxruntime; print('OpenCV', cv2.__version__); print('NumPy', numpy.__version__); print('ONNX Runtime', onnxruntime.__version__)"
+            apt-get install -y --no-install-recommends python3-opencv python3-numpy python3-dev libopencv-dev libvips-dev libvips-tools libopenblas0 libopenblas-dev libgomp1 build-essential cmake ninja-build pkg-config golang-go ca-certificates curl
+            export CMAKE_ARGS="-DGGML_BLAS=ON -DGGML_BLAS_VENDOR=OpenBLAS"
+            export CMAKE_BUILD_PARALLEL_LEVEL=2
+            /opt/lora-data-maker/.venv/bin/python -m pip install --no-cache-dir -e '/opt/lora-data-maker[web,tagger,quality,caption-onnx,caption-vlm,playwright-linux,chromium]'
+            GOBIN=/usr/local/bin go install github.com/windtf/wireproxy/cmd/wireproxy@v1.1.2
+            wireproxy --help >/dev/null
+            /opt/lora-data-maker/.venv/bin/python -c "import cv2, numpy, onnxruntime, llama_cpp; print('OpenCV', cv2.__version__); print('NumPy', numpy.__version__); print('ONNX Runtime', onnxruntime.__version__); print('llama-cpp-python', llama_cpp.__version__)"
             vips --version
+            wireproxy --help >/dev/null
             LLAMA_ARCHIVE=/tmp/llama-b13007-bin-ubuntu-arm64.tar.gz
             curl -fL --retry 3 --connect-timeout 20 --max-time 900 \
               https://github.com/ggml-org/llama.cpp/releases/download/b13007/llama-b13007-bin-ubuntu-arm64.tar.gz \
