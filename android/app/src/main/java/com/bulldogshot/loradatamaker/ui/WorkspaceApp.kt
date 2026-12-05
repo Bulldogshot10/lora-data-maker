@@ -25,12 +25,34 @@ import com.bulldogshot.loradatamaker.BackendStatus
 import com.bulldogshot.loradatamaker.WorkspaceUiState
 import com.bulldogshot.loradatamaker.WorkspaceViewModel
 
-private enum class WorkspaceDestination(val title: String, val description: String) : NavKey {
-    OVERVIEW("Overview", "Workspace overview"),
-    DATASETS("Datasets", "Dataset library"),
-    SCRAPER("Scraper", "Python image scraper"),
-    PIPELINE("Pipeline", "Processing and AI engines"),
-    SETTINGS("Settings", "Runtime settings and diagnostics"),
+private sealed interface WorkspaceDestination : NavKey {
+    val title: String
+    val description: String
+}
+
+private data object OverviewDestination : WorkspaceDestination {
+    override val title = "Overview"
+    override val description = "Workspace overview"
+}
+
+private data object DatasetsDestination : WorkspaceDestination {
+    override val title = "Datasets"
+    override val description = "Dataset library"
+}
+
+private data object ScraperDestination : WorkspaceDestination {
+    override val title = "Scraper"
+    override val description = "Python image scraper"
+}
+
+private data object PipelineDestination : WorkspaceDestination {
+    override val title = "Pipeline"
+    override val description = "Processing and AI engines"
+}
+
+private data object SettingsDestination : WorkspaceDestination {
+    override val title = "Settings"
+    override val description = "Runtime settings and diagnostics"
 }
 
 @Composable

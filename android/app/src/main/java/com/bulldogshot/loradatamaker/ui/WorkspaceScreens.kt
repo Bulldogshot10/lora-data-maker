@@ -371,7 +371,7 @@ fun ScraperScreen(
                     body = if (runtimeStatus.browserReady) {
                         "Debian, Python, Playwright, and Chromium passed the install smoke test."
                     } else {
-                        "Debian and Python are ready. Browser backends require a successful Chromium setup.",
+                        "Debian and Python are ready. Browser backends require a successful Chromium setup."
                     },
                 )
 

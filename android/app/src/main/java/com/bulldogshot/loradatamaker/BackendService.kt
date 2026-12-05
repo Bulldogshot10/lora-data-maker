@@ -126,7 +126,7 @@ class BackendService : Service() {
                 if (app.runtime.isBrowserReady()) {
                     "Debian, Python, Playwright, and Chromium are ready."
                 } else {
-                    "Debian and Python are ready. Chromium setup needs attention.",
+                    "Debian and Python are ready. Chromium setup needs attention."
                 },
             )
         } catch (cancelled: CancellationException) {
