@@ -451,10 +451,8 @@ The image quality/dedup cleaning stage remains an explicit optional button becau
 
 
 
-## Standalone Android APK
+## Standalone Android native app
 
-The `android/` project builds an arm64 Android application with a private Debian PRoot runtime. It does not require Termux. The app installs Debian into its own app-private storage, provisions this Python package and its WebUI, then displays the existing FastAPI interface in an Android WebView.
+The Android app is being refactored to a native Kotlin/Jetpack Compose frontend with a C++20 Dataset Manager and a Debian PRoot Python scraper worker. Termux and the former FastAPI WebView UI are not required. The scraper sends files to a private staging directory; the Android service verifies each file's size and SHA-256 before native C++ import.
 
-The first-setup path provisions the core Python/WebUI runtime, ONNX image tagging and quality dependencies, headless Debian Chromium/Playwright for Google/Bing and website scraping, a checksum-pinned userspace WireGuard proxy, and a best-effort CPU/OpenBLAS `llama-cpp-python` local GGUF caption runtime. Dataset preparation, upload, image processing, deterministic captions, local/API VLM captions, Kohya export, and ZIP packaging continue to use the existing Python backend. The native GGUF runtime may be skipped if the ARM64 build fails; all other dataset features remain available.
-
-See [Standalone Android APK](docs/ANDROID_APK.md) for the architecture, build requirements, installation flow, Android-specific constraints, and validation status. The APK's target ABI is currently arm64-v8a. Chromium itself runs headless in Debian; authenticated website sessions can be entered through the app's native Android WebView and explicitly transferred to the private Playwright profile.
+See [docs/ANDROID_APK.md](docs/ANDROID_APK.md) for the architecture, build instructions, installer trace, confirmed Debian setup bug, and current implementation status. The target APK ABI is arm64-v8a. OpenCV/libvips processing and ONNX/llama.cpp inference are pending native runtime integration.

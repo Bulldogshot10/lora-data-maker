@@ -20,15 +20,19 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.ensureActive
-import java.net.HttpURLConnection
-import java.net.URL
+import org.json.JSONObject
+import java.io.File
+import java.nio.file.Files
+import java.security.MessageDigest
+import java.util.UUID
 import kotlin.coroutines.coroutineContext
 
 class BackendService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var operation: Job? = null
-    private var backendSession: ProotLauncher.Session? = null
-    private var outputReader: Job? = null
+
+    @Volatile
+    private var scraperSession: ProotLauncher.Session? = null
 
     private val app: LoraDataMakerApplication
         get() = application as LoraDataMakerApplication
@@ -43,139 +47,314 @@ class BackendService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_STOP -> {
-                BackendState.set(BackendPhase.Stopping, "Stopping the local Debian backend…")
                 operation?.cancel()
+                scraperSession?.close()
+                scraperSession = null
                 app.runtime.cancelCurrentCommand()
-                outputReader?.cancel()
-                backendSession?.close()
-                backendSession = null
-                BackendState.set(
-                    if (app.runtime.isReady()) BackendPhase.Ready else BackendPhase.Missing,
-                    "The local backend is stopped.",
-                )
+                if (BackendState.status.value.phase == BackendPhase.Scraping) {
+                    BackendState.finishScrape("Scrape cancelled by user.")
+                } else {
+                    BackendState.set(
+                        if (app.runtime.isReady()) BackendPhase.Ready else BackendPhase.Missing,
+                        "Operation cancelled by user.",
+                    )
+                }
+                BackendState.setRuntimeStatus(app.runtime.isReady(), app.runtime.isBrowserReady())
+                BackendState.appendLog("Operation cancelled by user.")
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf(startId)
                 return START_NOT_STICKY
             }
+
             ACTION_INSTALL -> {
-                startAsForeground("Installing Debian and the backend…")
-                if (operation?.isActive != true) {
-                    operation = scope.launch { installAndStart() }
+                if (operation?.isActive == true) return START_NOT_STICKY
+                startAsForeground("Installing Debian scraper runtime…")
+                operation = scope.launch { installScraperRuntime() }
+            }
+
+            ACTION_SCRAPE -> {
+                if (operation?.isActive == true) {
+                    BackendState.appendLog("Another background operation is already running.")
+                    return START_NOT_STICKY
+                }
+                val datasetId = intent.getStringExtra(EXTRA_DATASET_ID).orEmpty()
+                val query = intent.getStringExtra(EXTRA_QUERY).orEmpty()
+                val backend = intent.getStringExtra(EXTRA_BACKEND).orEmpty()
+                val count = intent.getIntExtra(EXTRA_COUNT, 100)
+                startAsForeground("Starting Python scraper…")
+                operation = scope.launch {
+                    runScraper(datasetId, query, backend, count)
                 }
             }
+
             else -> {
-                startAsForeground("Starting the local Debian backend…")
-                if (operation?.isActive != true) {
-                    operation = scope.launch { startBackend() }
-                }
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf(startId)
             }
         }
         return START_NOT_STICKY
     }
 
-    private suspend fun installAndStart() {
+    private suspend fun installScraperRuntime() {
+        val trace = InstallTrace(this)
+        BackendState.setTraceFile(trace.file.absolutePath)
+        BackendState.clearLogs()
+        trace.record("installer_start", "install", mapOf("distribution" to "debian"))
+
         try {
-            BackendState.clearLogs()
-            BackendState.set(BackendPhase.Installing, "Installing a private Debian root filesystem…")
-            app.runtime.install(BackendState::appendLog)
+            BackendState.set(
+                BackendPhase.Installing,
+                "Installing Debian and the isolated Python scraper runtime…",
+            )
+            app.runtime.install(trace, BackendState::appendLog)
             coroutineContext.ensureActive()
-            BackendState.set(BackendPhase.Ready, "Debian and the Python backend are ready.")
-            startBackend()
-        } catch (cancelled: CancellationException) {
-            BackendState.initialize(app.runtime.isReady())
-            throw cancelled
-        } catch (error: Exception) {
-            BackendState.set(
-                BackendPhase.Failed,
-                "Debian installation failed.",
-                error.message ?: error.javaClass.simpleName,
-            )
-            BackendState.appendLog("ERROR: ${error.stackTraceToString()}")
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
-        }
-    }
-
-    private suspend fun startBackend() {
-        try {
-            check(app.runtime.isReady()) { "Debian and the backend are not installed." }
-            BackendState.set(BackendPhase.Starting, "Starting FastAPI inside Debian PRoot…")
-            val session = app.runtime.startBackend(app.webViewSessionToken)
-            backendSession = session
-
-            outputReader = scope.launch {
-                val buffer = ByteArray(8192)
-                while (isActive && session.exitCode == null) {
-                    val count = session.read(buffer)
-                    if (count > 0) {
-                        BackendState.appendLog(String(buffer, 0, count, Charsets.UTF_8))
-                    } else if (count < 0) {
-                        delay(80)
-                    }
-                }
+            check(app.runtime.isReady()) {
+                "Python scraper environment did not create its readiness marker."
             }
 
-            if (!waitForWebUi()) {
-                val exit = session.exitCode
-                error(
-                    if (exit != null) "Backend exited with code $exit."
-                    else "The WebUI did not become available on 127.0.0.1:8787."
-                )
-            }
-
-            BackendState.set(BackendPhase.Running, "Debian backend is running at http://127.0.0.1:8787")
-            updateNotification("LoRA Data Maker is running in Debian.")
-            while (scope.isActive && session.exitCode == null) delay(500)
-
-            val code = session.exitCode
+            BackendState.setRuntimeStatus(true, app.runtime.isBrowserReady())
+            trace.record(
+                "installer_ready",
+                "install",
+                mapOf(
+                    "rootfs" to app.runtime.rootfs.absolutePath,
+                    "browser_ready" to app.runtime.isBrowserReady(),
+                ),
+            )
             BackendState.set(
-                if (code == 0) BackendPhase.Ready else BackendPhase.Failed,
-                if (code == 0) "The backend stopped." else "The backend process exited.",
-                if (code == 0) null else "Debian backend exit code: $code",
+                BackendPhase.Ready,
+                if (app.runtime.isBrowserReady()) {
+                    "Debian, Python, Playwright, and Chromium are ready."
+                } else {
+                    "Debian and Python are ready. Chromium setup needs attention.",
+                },
             )
         } catch (cancelled: CancellationException) {
+            trace.record("installer_cancelled", "install")
+            BackendState.setRuntimeStatus(app.runtime.isReady(), app.runtime.isBrowserReady())
+            BackendState.set(
+                if (app.runtime.isReady()) BackendPhase.Ready else BackendPhase.Missing,
+                "Installer cancelled by user.",
+            )
             throw cancelled
         } catch (error: Exception) {
+            trace.failure("install", error)
+            BackendState.setRuntimeStatus(app.runtime.isReady(), app.runtime.isBrowserReady())
             BackendState.set(
                 BackendPhase.Failed,
-                "Could not start the local backend.",
+                "Debian scraper installation failed.",
                 error.message ?: error.javaClass.simpleName,
             )
-            BackendState.appendLog("ERROR: ${error.stackTraceToString()}")
+            BackendState.appendLog("ERROR: " + error.stackTraceToString())
         } finally {
-            backendSession?.close()
-            backendSession = null
-            outputReader?.cancel()
-            outputReader = null
+            runCatching { trace.close() }
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
     }
 
-    private suspend fun waitForWebUi(): Boolean {
-        repeat(90) {
-            coroutineContext.ensureActive()
-            val connection = runCatching {
-                (URL(WEB_UI_URL).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 900
-                    readTimeout = 900
-                    requestMethod = "GET"
-                }
-            }.getOrNull()
+    private suspend fun runScraper(
+        datasetId: String,
+        query: String,
+        backend: String,
+        count: Int,
+    ) {
+        var session: ProotLauncher.Session? = null
+        val jobId = UUID.randomUUID().toString().replace("-", "").lowercase()
 
-            val available = if (connection == null) false else try {
-                connection.connect()
-                connection.responseCode == 200
-            } catch (_: Exception) {
-                false
-            } finally {
-                connection?.disconnect()
+        try {
+            check(app.runtime.isReady()) { "Install Debian and the Python scraper runtime first." }
+            require(datasetId.matches(Regex("^[a-f0-9]{32}$"))) { "Select a valid dataset." }
+            require(query.isNotBlank()) { "Enter a search query or page URL." }
+            require(count in 1..2000) { "Image target must be between 1 and 2000." }
+
+            val jobDirectory = app.runtime.prepareScraperJob(
+                jobId = jobId,
+                datasetId = datasetId,
+                query = query,
+                backend = backend,
+                count = count,
+            )
+            BackendState.clearLogs()
+            BackendState.beginScrape(jobId, count)
+            BackendState.appendLog("Created scraper job " + jobId + ".")
+
+            val runningSession = app.runtime.startScraperWorker(jobId)
+            session = runningSession
+            scraperSession = runningSession
+            BackendState.appendLog("Python worker started (PID " + runningSession.pid + ").")
+
+            val buffer = ByteArray(16 * 1024)
+            val pending = StringBuilder()
+            while (coroutineContext.isActive && runningSession.exitCode == null) {
+                val read = runningSession.read(buffer)
+                if (read > 0) {
+                    pending.append(String(buffer, 0, read, Charsets.UTF_8))
+                    var newline = pending.indexOf("\n")
+                    while (newline >= 0) {
+                        val line = pending.substring(0, newline).trimEnd('\r')
+                        processWorkerEvent(line)
+                        pending.delete(0, newline + 1)
+                        newline = pending.indexOf("\n")
+                    }
+                } else {
+                    delay(60)
+                }
             }
-            if (available) return true
-            if (backendSession?.exitCode != null) return false
-            delay(1000)
+
+            if (pending.isNotEmpty()) processWorkerEvent(pending.toString())
+            val exitCode = runningSession.exitCode
+            check(exitCode != null) { "Scraper worker stopped without an exit status." }
+            check(exitCode == 0) {
+                "Python scraper exited with code " + exitCode + ". See worker output."
+            }
+
+            val resultFile = File(jobDirectory, "result.json")
+            check(resultFile.isFile && !Files.isSymbolicLink(resultFile.toPath())) {
+                "Scraper finished without a safe result.json file."
+            }
+            val result = JSONObject(resultFile.readText(Charsets.UTF_8))
+            check(
+                result.optString("type") == "complete" &&
+                    result.optString("job_id") == jobId,
+            ) {
+                "Scraper result does not match the active job."
+            }
+            check(!result.optBoolean("cancelled")) { "Scraper job was cancelled." }
+
+            val downloadRoot = app.runtime.scraperDownloadsDirectory(jobDirectory)
+            val downloaded = result.optJSONArray("downloaded")
+                ?: error("Scraper result has no downloaded image list.")
+            check(downloaded.length() <= MAX_SCRAPED_FILES) {
+                "Scraper returned too many image files."
+            }
+
+            val acceptedFiles = mutableListOf<File>()
+            var totalBytes = 0L
+            for (index in 0 until downloaded.length()) {
+                val item = downloaded.getJSONObject(index)
+                val relative = item.getString("relative_path")
+                check(
+                    relative.isNotBlank() &&
+                        !relative.startsWith("/") &&
+                        !relative.contains("\\") &&
+                        !relative.contains("/") &&
+                        relative != "." &&
+                        relative != "..",
+                ) {
+                    "Scraper returned an invalid relative image path."
+                }
+
+                val candidate = File(downloadRoot, relative)
+                check(!Files.isSymbolicLink(candidate.toPath())) {
+                    "Scraper output cannot be a symbolic link."
+                }
+                val file = candidate.canonicalFile
+                check(file.parentFile == downloadRoot.canonicalFile && file.isFile) {
+                    "Scraper output is missing or escapes its staging directory."
+                }
+
+                val expectedSize = item.optLong("file_size", -1L)
+                check(expectedSize in 1..MAX_SCRAPED_IMAGE_BYTES && file.length() == expectedSize) {
+                    "Scraped image size does not match the worker manifest."
+                }
+                totalBytes += expectedSize
+                check(totalBytes <= MAX_SCRAPED_BATCH_BYTES) {
+                    "Scraped images exceed the 2 GiB batch limit."
+                }
+
+                val expectedHash = item.optString("sha256")
+                check(
+                    expectedHash.matches(Regex("^[a-f0-9]{64}$")) &&
+                        sha256(file) == expectedHash,
+                ) {
+                    "Scraped image checksum verification failed."
+                }
+                acceptedFiles.add(file)
+            }
+
+            BackendState.appendLog(
+                "Verified " + acceptedFiles.size + " downloaded files. Importing with native C++…",
+            )
+            val imported = if (acceptedFiles.isEmpty()) {
+                com.bulldogshot.loradatamaker.core.ImportSummary(0, 0)
+            } else {
+                app.nativeCore.importRawFiles(datasetId, acceptedFiles)
+            }
+
+            val failures = result.optJSONArray("failures")?.length() ?: 0
+            runCatching { app.runtime.cleanupScraperJob(jobId) }
+                .onFailure {
+                    BackendState.appendLog("WARNING: scraper staging cleanup failed: " + it.message)
+                }
+            BackendState.finishScrape(
+                "Scrape complete. Imported " + imported.imported +
+                    " images; skipped " + imported.skipped +
+                    "; download failures " + failures + ".",
+            )
+            updateNotification("Scrape complete · " + imported.imported + " images imported")
+        } catch (cancelled: CancellationException) {
+            BackendState.finishScrape("Scrape cancelled by user.")
+            throw cancelled
+        } catch (error: Exception) {
+            BackendState.finishScrape(
+                "Scraper job failed.",
+                error.message ?: error.javaClass.simpleName,
+            )
+            BackendState.appendLog("ERROR: " + error.stackTraceToString())
+        } finally {
+            session?.close()
+            scraperSession = null
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
         }
-        return false
+    }
+
+    private fun processWorkerEvent(line: String) {
+        if (line.isBlank()) return
+        val event = runCatching { JSONObject(line) }.getOrNull()
+        if (event == null) {
+            BackendState.appendLog(line)
+            return
+        }
+        when (event.optString("type")) {
+            "progress" -> BackendState.updateScrapeProgress(
+                downloaded = event.optInt("downloaded"),
+                target = event.optInt("target"),
+                message = event.optString("message", "Scraping…"),
+            )
+            "log" -> BackendState.appendLog(
+                "[" + event.optString("channel", "worker") + "] " +
+                    event.optString("message"),
+            )
+            "fatal" -> BackendState.appendLog(
+                "WORKER ERROR: " + event.optString("error") +
+                    "\n" + event.optString("traceback"),
+            )
+            "started" -> BackendState.appendLog(
+                "Worker started: " + event.optString("backend") +
+                    " · " + event.optString("query"),
+            )
+            "complete" -> BackendState.appendLog(
+                "Worker completed with " + event.optInt("downloaded_count") +
+                    " downloaded file(s) and " + event.optInt("failure_count") + " failure(s).",
+            )
+        }
+    }
+
+    private fun sha256(file: File): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        file.inputStream().use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val size = input.read(buffer)
+                if (size < 0) break
+                digest.update(buffer, 0, size)
+            }
+        }
+        return digest.digest().joinToString("") {
+            "%02x".format(it.toInt() and 0xff)
+        }
     }
 
     private fun startAsForeground(message: String) {
@@ -210,7 +389,7 @@ class BackendService : Service() {
         if (Build.VERSION.SDK_INT >= 26) {
             val channel = NotificationChannel(
                 CHANNEL_ID,
-                "Local Debian backend",
+                "Debian scraper and setup",
                 NotificationManager.IMPORTANCE_LOW,
             )
             getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
@@ -219,19 +398,24 @@ class BackendService : Service() {
 
     override fun onDestroy() {
         operation?.cancel()
+        scraperSession?.close()
         app.runtime.cancelCurrentCommand()
-        outputReader?.cancel()
-        backendSession?.close()
         scope.cancel()
         super.onDestroy()
     }
 
     companion object {
         const val ACTION_INSTALL = "com.bulldogshot.loradatamaker.INSTALL"
-        const val ACTION_START = "com.bulldogshot.loradatamaker.START"
+        const val ACTION_SCRAPE = "com.bulldogshot.loradatamaker.SCRAPE"
         const val ACTION_STOP = "com.bulldogshot.loradatamaker.STOP"
-        const val WEB_UI_URL = "http://127.0.0.1:8787/"
-        private const val CHANNEL_ID = "local_debian_backend"
+        const val EXTRA_DATASET_ID = "com.bulldogshot.loradatamaker.DATASET_ID"
+        const val EXTRA_QUERY = "com.bulldogshot.loradatamaker.QUERY"
+        const val EXTRA_BACKEND = "com.bulldogshot.loradatamaker.BACKEND"
+        const val EXTRA_COUNT = "com.bulldogshot.loradatamaker.COUNT"
+        private const val CHANNEL_ID = "debian_scraper_setup"
         private const val NOTIFICATION_ID = 8787
+        private const val MAX_SCRAPED_FILES = 2_000
+        private const val MAX_SCRAPED_IMAGE_BYTES = 100L * 1024L * 1024L
+        private const val MAX_SCRAPED_BATCH_BYTES = 2L * 1024L * 1024L * 1024L
     }
 }

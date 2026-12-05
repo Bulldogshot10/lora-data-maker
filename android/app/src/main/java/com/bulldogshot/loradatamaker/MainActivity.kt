@@ -2,171 +2,101 @@ package com.bulldogshot.loradatamaker
 
 import android.Manifest
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.bulldogshot.loradatamaker.core.NativeCoreRepository
+import com.bulldogshot.loradatamaker.ui.WorkspaceApp
+import com.bulldogshot.loradatamaker.ui.theme.LdmTheme
 
 class MainActivity : ComponentActivity() {
+    private val workspaceViewModel: WorkspaceViewModel by viewModels {
+        WorkspaceViewModelFactory(
+            (application as LoraDataMakerApplication).nativeCore,
+        )
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
         if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
         ) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 400)
+            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 410)
         }
+
         setContent {
-            MaterialTheme {
-                MainScreen()
+            LdmTheme {
+                val state = workspaceViewModel.uiState.collectAsStateWithLifecycle().value
+                val runtimeStatus = BackendState.status.collectAsStateWithLifecycle().value
+                val tracePath = runtimeStatus.traceFile
+                    ?: InstallTrace.latestFile(this@MainActivity)?.absolutePath
+
+                WorkspaceApp(
+                    viewModel = workspaceViewModel,
+                    state = state,
+                    runtimeStatus = runtimeStatus,
+                    traceFilePath = tracePath,
+                    onInstallRuntime = {
+                        val intent = Intent(this@MainActivity, BackendService::class.java)
+                            .setAction(BackendService.ACTION_INSTALL)
+                        ContextCompat.startForegroundService(this@MainActivity, intent)
+                    },
+                    onCancelOperation = {
+                        val intent = Intent(this@MainActivity, BackendService::class.java)
+                            .setAction(BackendService.ACTION_STOP)
+                        startService(intent)
+                    },
+                    onStartScrape = { datasetId, query, backend, count ->
+                        val intent = Intent(this@MainActivity, BackendService::class.java).apply {
+                            action = BackendService.ACTION_SCRAPE
+                            putExtra(BackendService.EXTRA_DATASET_ID, datasetId)
+                            putExtra(BackendService.EXTRA_QUERY, query)
+                            putExtra(BackendService.EXTRA_BACKEND, backend)
+                            putExtra(BackendService.EXTRA_COUNT, count)
+                        }
+                        ContextCompat.startForegroundService(this@MainActivity, intent)
+                    },
+                    onShareTrace = { shareInstallerTrace() },
+                )
             }
         }
+    }
+
+    private fun shareInstallerTrace() {
+        val trace = InstallTrace.latestFile(this) ?: return
+        val uri = FileProvider.getUriForFile(
+            this,
+            packageName + ".fileprovider",
+            trace,
+        )
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/x-ndjson"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        startActivity(Intent.createChooser(intent, "Share installer diagnostics"))
     }
 }
 
-@Composable
-private fun MainScreen() {
-    val context = LocalContext.current
-    val status by BackendState.status.collectAsState()
-
-    if (status.phase == BackendPhase.Running) {
-        WebUiScreen(onStop = {
-            val intent = Intent(context, BackendService::class.java).setAction(BackendService.ACTION_STOP)
-            context.startService(intent)
-        })
-        return
-    }
-
-    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 22.dp, vertical = 28.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Text("LORA / DATA MAKER", fontSize = 12.sp, fontWeight = FontWeight.Bold)
-            Text("Android dataset workstation", fontSize = 26.sp, fontWeight = FontWeight.Bold)
-            Text(
-                "A private Debian Linux environment runs inside this APK. No Termux installation is used.",
-                style = MaterialTheme.typography.bodyMedium,
-            )
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                tonalElevation = 2.dp,
-                shape = MaterialTheme.shapes.large,
-            ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(status.phase.name.uppercase(), fontWeight = FontWeight.Bold)
-                    Text(status.message, style = MaterialTheme.typography.bodyMedium)
-                    status.error?.let {
-                        Text(it, color = MaterialTheme.colorScheme.error)
-                    }
-                }
-            }
-
-            when (status.phase) {
-                BackendPhase.Missing, BackendPhase.Failed -> {
-                    Button(
-                        onClick = {
-                            BackendState.clearLogs()
-                            val intent = Intent(context, BackendService::class.java)
-                                .setAction(BackendService.ACTION_INSTALL)
-                            ContextCompat.startForegroundService(context, intent)
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("Install Debian + backend")
-                    }
-                    Text(
-                        "First setup downloads Debian and Python packages. The Debian filesystem, datasets, models, credentials, and browser profiles stay in this app's private storage.",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
-                BackendPhase.Ready -> {
-                    Button(
-                        onClick = {
-                            val intent = Intent(context, BackendService::class.java)
-                                .setAction(BackendService.ACTION_START)
-                            ContextCompat.startForegroundService(context, intent)
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("Start local backend")
-                    }
-                }
-                BackendPhase.Installing, BackendPhase.Starting -> {
-                    Text("The setup process is active. Keep the app installed and allow its foreground notification.")
-                    OutlinedButton(
-                        onClick = {
-                            val intent = Intent(context, BackendService::class.java)
-                                .setAction(BackendService.ACTION_STOP)
-                            context.startService(intent)
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Text("Cancel setup")
-                    }
-                }
-                BackendPhase.Stopping, BackendPhase.Checking -> {
-                    Text("The setup process is active. Keep the app installed and allow its foreground notification.")
-                }
-                BackendPhase.Running -> Unit
-            }
-
-            if (status.logs.isNotEmpty()) {
-                Text("SETUP LOG", fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    shape = MaterialTheme.shapes.medium,
-                ) {
-                    Text(
-                        status.logs.takeLast(100).joinToString("\n"),
-                        modifier = Modifier.padding(12.dp),
-                        fontSize = 10.sp,
-                    )
-                }
-            }
-
-            if (status.phase == BackendPhase.Failed || status.logs.isNotEmpty()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedButton(onClick = { BackendState.clearLogs() }) { Text("Clear log") }
-                    OutlinedButton(onClick = {
-                        val app = context.applicationContext as LoraDataMakerApplication
-                        BackendState.initialize(app.runtime.isReady())
-                    }) { Text("Recheck") }
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "CPU-only Debian PRoot • arm64 • localhost-only WebUI",
-                style = MaterialTheme.typography.labelSmall,
-            )
+private class WorkspaceViewModelFactory(
+    private val repository: NativeCoreRepository,
+) : ViewModelProvider.Factory {
+    @Suppress("UNCHECKED_CAST")
+    override fun <T : ViewModel> create(modelClass: Class<T>): T {
+        if (modelClass.isAssignableFrom(WorkspaceViewModel::class.java)) {
+            return WorkspaceViewModel(repository) as T
         }
+        throw IllegalArgumentException("Unknown ViewModel class: " + modelClass.name)
     }
 }

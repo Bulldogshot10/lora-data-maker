@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "lora-data-maker"
 version = "2.5.1"
-description = "Cross-platform dataset preparation toolkit for LoRA image datasets, including a standalone Android Debian PRoot app."
+description = "LoRA dataset preparation toolkit with native Android UI and an isolated Python scraper worker."
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 readme = "README.md"
@@ -37,7 +37,7 @@ playwright = [
   "playwright-termux==2.0.0",
 ]
 playwright-linux = [
-  "playwright==1.65.3",
+  "playwright>=1.56,<2",
 ]
 web = [
   "fastapi>=0.116,<1",

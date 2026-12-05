@@ -1,0 +1,109 @@
+name: Android Native Core
+
+on:
+  push:
+    branches:
+      - android/native-core
+    paths:
+      - "android/**"
+      - "src/**"
+      - "tools/**"
+      - "tests/**"
+      - "pyproject.toml"
+      - ".gitmodules"
+      - ".github/workflows/android-native.yml"
+  pull_request:
+    branches:
+      - android/native-core
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-native-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  python-and-native-tests:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install scraper and test dependencies
+        run: python -m pip install ".[web,tagger,quality,dev,playwright-linux,chromium]"
+
+      - name: Compile Python modules and worker
+        run: python -m compileall -q src tools tests
+
+      - name: Run Python tests
+        run: pytest -q -m "not real_caption_runtime"
+
+      - name: Build and run native DatasetManager tests
+        run: |
+          g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion \
+            -Iandroid/core-native/src/main/cpp/include \
+            tests/native_core_dataset_test.cpp \
+            android/core-native/src/main/cpp/src/dataset_manager.cpp \
+            android/core-native/src/main/cpp/src/json_util.cpp \
+            -o /tmp/ldm-native-core-test
+          /tmp/ldm-native-core-test
+
+  android-apk:
+    runs-on: ubuntu-24.04
+    needs: python-and-native-tests
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+          persist-credentials: false
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK, NDK, and CMake
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools platforms;android-37 ndk;27.2.12479018 cmake;3.22.1'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Initialize the pinned Android PRoot engine
+        run: git submodule update --init android/vendor/proot-host
+
+      - name: Verify PRoot arm64 runtime inputs
+        run: |
+          test -f android/vendor/proot-host/android/proot-engine/build.gradle.kts
+          test -f android/vendor/proot-host/android/proot-engine/src/main/jniLibs/arm64-v8a/libproot.so
+          test -f android/vendor/proot-host/android/proot-engine/src/main/jniLibs/arm64-v8a/libpr-cli.so
+
+      - name: Build native core, test app, and assemble APK
+        run: |
+          chmod +x android/gradlew
+          cd android
+          ./gradlew --no-daemon --stacktrace \
+            :core-native:externalNativeBuildDebug \
+            :app:testDebugUnitTest \
+            :app:assembleDebug
+
+      - name: Upload arm64 debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: lora-data-maker-native-android-arm64-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14

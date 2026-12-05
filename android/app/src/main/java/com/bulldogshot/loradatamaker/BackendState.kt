@@ -5,13 +5,21 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
-enum class BackendPhase { Checking, Missing, Installing, Ready, Starting, Running, Stopping, Failed }
+enum class BackendPhase {
+    Checking, Missing, Installing, Ready, Starting, Running, Scraping, Stopping, Failed,
+}
 
 data class BackendStatus(
     val phase: BackendPhase = BackendPhase.Checking,
     val message: String = "Checking the private Debian environment…",
     val logs: List<String> = emptyList(),
     val error: String? = null,
+    val traceFile: String? = null,
+    val activeJobId: String? = null,
+    val scrapeDownloaded: Int = 0,
+    val scrapeTarget: Int = 0,
+    val runtimeReady: Boolean = false,
+    val browserReady: Boolean = false,
 )
 
 object BackendState {
@@ -19,16 +27,74 @@ object BackendState {
     val status: StateFlow<BackendStatus> = mutable.asStateFlow()
 
     fun initialize(installed: Boolean) {
-        if (mutable.value.phase in setOf(BackendPhase.Running, BackendPhase.Installing, BackendPhase.Starting)) return
+        if (mutable.value.phase in setOf(
+                BackendPhase.Installing,
+                BackendPhase.Starting,
+                BackendPhase.Running,
+                BackendPhase.Scraping,
+            )
+        ) return
         mutable.value = if (installed) {
-            BackendStatus(BackendPhase.Ready, "Debian and the Python backend are installed.")
+            BackendStatus(
+                phase = BackendPhase.Ready,
+                message = "Debian and the Python scraper runtime are installed.",
+                runtimeReady = true,
+            )
         } else {
-            BackendStatus(BackendPhase.Missing, "Install the private Debian environment to begin.")
+            BackendStatus(
+                phase = BackendPhase.Missing,
+                message = "Install the private Debian environment to begin.",
+            )
+        }
+    }
+
+    fun setRuntimeStatus(installed: Boolean, browserInstalled: Boolean) {
+        mutable.update {
+            it.copy(runtimeReady = installed, browserReady = browserInstalled)
         }
     }
 
     fun set(phase: BackendPhase, message: String, error: String? = null) {
         mutable.update { it.copy(phase = phase, message = message, error = error) }
+    }
+
+    fun beginScrape(jobId: String, target: Int) {
+        mutable.update {
+            it.copy(
+                phase = BackendPhase.Scraping,
+                message = "Starting Python scraper…",
+                error = null,
+                activeJobId = jobId,
+                scrapeDownloaded = 0,
+                scrapeTarget = target,
+            )
+        }
+    }
+
+    fun updateScrapeProgress(downloaded: Int, target: Int, message: String) {
+        mutable.update {
+            it.copy(
+                phase = BackendPhase.Scraping,
+                message = message,
+                scrapeDownloaded = downloaded.coerceAtLeast(0),
+                scrapeTarget = target.coerceAtLeast(0),
+            )
+        }
+    }
+
+    fun finishScrape(message: String, error: String? = null) {
+        mutable.update {
+            it.copy(
+                phase = if (error == null) BackendPhase.Ready else BackendPhase.Failed,
+                message = message,
+                error = error,
+                activeJobId = null,
+            )
+        }
+    }
+
+    fun setTraceFile(path: String?) {
+        mutable.update { it.copy(traceFile = path) }
     }
 
     fun appendLog(value: String) {

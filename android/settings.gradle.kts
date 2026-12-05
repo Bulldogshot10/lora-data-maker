@@ -15,5 +15,5 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "LoRADataMaker"
-include(":app", ":proot-engine")
+include(":app", ":proot-engine", ":core-native")
 project(":proot-engine").projectDir = file("vendor/proot-host/android/proot-engine")
