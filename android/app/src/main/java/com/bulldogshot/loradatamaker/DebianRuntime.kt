@@ -346,6 +346,9 @@ class DebianRuntime(
             export PYTHONUNBUFFERED=1
             export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
             $init
+            if [ -d "$guestRoot/raw" ] && find "$guestRoot/raw" -maxdepth 1 -type f -print -quit | grep -q .; then
+                $cli reconcile --path "$guestRoot"
+            fi
             exec $cli $args --path $guestRoot
         """.trimIndent()
 
@@ -389,13 +392,17 @@ class DebianRuntime(
             cli = "$cli"
             for project in root.iterdir():
                 name_file = project / "name.txt"
-                if not project.is_dir() or not name_file.is_file() or (project / "config.toml").is_file():
+                if not project.is_dir() or not name_file.is_file():
                     continue
                 name = name_file.read_text(encoding="utf-8").strip() or project.name
-                subprocess.run(
-                    [cli, "init", str(project), "--name", name, "--subject", name, "--trigger", name],
-                    check=True,
-                )
+                if not (project / "config.toml").is_file():
+                    subprocess.run(
+                        [cli, "init", str(project), "--name", name, "--subject", name, "--trigger", name],
+                        check=True,
+                    )
+                raw = project / "raw"
+                if raw.is_dir() and any(path.is_file() and not path.is_symlink() for path in raw.iterdir()):
+                    subprocess.run([cli, "reconcile", "--path", str(project)], check=True)
             PY
         """.trimIndent()
         val script = """
