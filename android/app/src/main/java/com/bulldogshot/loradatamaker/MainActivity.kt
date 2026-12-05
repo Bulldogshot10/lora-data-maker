@@ -68,6 +68,18 @@ class MainActivity : ComponentActivity() {
                         ContextCompat.startForegroundService(this@MainActivity, intent)
                     },
                     onShareTrace = { shareInstallerTrace() },
+                    onRunPipeline = { datasetId, datasetName, arguments ->
+                        val intent = Intent(this@MainActivity, BackendService::class.java).apply {
+                            action = BackendService.ACTION_PIPELINE
+                            putExtra(BackendService.EXTRA_DATASET_ID, datasetId)
+                            putExtra(BackendService.EXTRA_DATASET_NAME, datasetName)
+                            putStringArrayListExtra(
+                                BackendService.EXTRA_CLI_ARGUMENTS,
+                                ArrayList(arguments),
+                            )
+                        }
+                        ContextCompat.startForegroundService(this@MainActivity, intent)
+                    },
                 )
             }
         }
