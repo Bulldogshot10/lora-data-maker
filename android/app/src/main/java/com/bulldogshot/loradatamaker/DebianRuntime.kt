@@ -195,29 +195,29 @@ class DebianRuntime(
             LLAMA_ARCHIVE=/tmp/llama-b13007-bin-ubuntu-arm64.tar.gz
             curl -fL --retry 3 --connect-timeout 20 --max-time 900 \
               https://github.com/ggml-org/llama.cpp/releases/download/b13007/llama-b13007-bin-ubuntu-arm64.tar.gz \
-              -o "$LLAMA_ARCHIVE"
-            echo "6bc06e67255e09cea266148697c9d5f653e03c369d42cc527f6146ac138f44a2  $LLAMA_ARCHIVE" | sha256sum -c -
+              -o "${'$'}LLAMA_ARCHIVE"
+            echo "6bc06e67255e09cea266148697c9d5f653e03c369d42cc527f6146ac138f44a2  ${'$'}LLAMA_ARCHIVE" | sha256sum -c -
             mkdir -p /opt/llama.cpp/b13007
-            tar -xzf "$LLAMA_ARCHIVE" -C /opt/llama.cpp/b13007
-            LLAMA_CLI="$(find /opt/llama.cpp/b13007 -type f -name llama-cli -perm /111 | head -n 1)"
-            LLAMA_SERVER="$(find /opt/llama.cpp/b13007 -type f -name llama-server -perm /111 | head -n 1)"
-            test -n "$LLAMA_CLI"
-            test -n "$LLAMA_SERVER"
-            LLAMA_LIB_DIR="$(dirname "$(find /opt/llama.cpp/b13007 -name 'libllama.so*' -print -quit)")"
-            if [ -d "$LLAMA_LIB_DIR" ]; then
-                printf '%s\\n' "$LLAMA_LIB_DIR" > /etc/ld.so.conf.d/llama-cpp.conf
+            tar -xzf "${'$'}LLAMA_ARCHIVE" -C /opt/llama.cpp/b13007
+            LLAMA_CLI="${'$'}(find /opt/llama.cpp/b13007 -type f -name llama-cli -perm /111 | head -n 1)"
+            LLAMA_SERVER="${'$'}(find /opt/llama.cpp/b13007 -type f -name llama-server -perm /111 | head -n 1)"
+            test -n "${'$'}LLAMA_CLI"
+            test -n "${'$'}LLAMA_SERVER"
+            LLAMA_LIB_DIR="${'$'}(dirname "${'$'}(find /opt/llama.cpp/b13007 -name 'libllama.so*' -print -quit)")"
+            if [ -d "${'$'}LLAMA_LIB_DIR" ]; then
+                printf '%s\\n' "${'$'}LLAMA_LIB_DIR" > /etc/ld.so.conf.d/llama-cpp.conf
                 ldconfig
             fi
-            ln -sf "$LLAMA_CLI" /usr/local/bin/llama-cli
-            ln -sf "$LLAMA_SERVER" /usr/local/bin/llama-server
-            if ldd "$LLAMA_CLI" 2>/dev/null | grep -q "not found"; then
-                ldd "$LLAMA_CLI"
+            ln -sf "${'$'}LLAMA_CLI" /usr/local/bin/llama-cli
+            ln -sf "${'$'}LLAMA_SERVER" /usr/local/bin/llama-server
+            if ldd "${'$'}LLAMA_CLI" 2>/dev/null | grep -q "not found"; then
+                ldd "${'$'}LLAMA_CLI"
                 exit 1
             fi
             llama-cli --version
             llama-server --version
             touch /opt/lora-data-maker/.engines-ready
-            rm -f "$LLAMA_ARCHIVE"
+            rm -f "${'$'}LLAMA_ARCHIVE"
         """.trimIndent()
         if (isEngineReady()) {
             trace.record("stage_reused", "install-core-engines", mapOf("reason" to "engine readiness marker exists"))
