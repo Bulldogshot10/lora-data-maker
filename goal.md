@@ -676,3 +676,29 @@ Exit 139 is consistent with SIGSEGV. The trace directly identifies the crashing 
 2. Download/install the new APK on the user's arm64 handset and retry Install All.
 3. Confirm \`wireproxy --help\`, OpenCV/ONNX/llama.cpp smoke tests, and the \`.engines-ready\` marker all pass. Update this checkpoint with the exact install-trace result.
 4. If installation still fails, use the new trace's last \`pty_output\` and \`stage_failure\` entries; do not conflate this prior Go crash with any later failure.
+
+
+## Session checkpoint / handoff (2026-12-06, Kotlin interpolation fix after WireProxy installer patch)
+
+### Build failure observed
+GitHub Actions run #42, ID 47580433980, commit c1cbe628a8f1c75d8c8a196432a8ecaaa19f55b2, passed Python compile/tests and C++ DatasetManager tests but failed at Gradle task :app:compileDebugKotlin.
+Exact diagnostic from job 145863628496:
+\`Unresolved reference 'WIREPROXY_DIR'\`
+Location: \`android/app/src/main/java/com/bulldogshot/loradatamaker/DebianRuntime.kt:192\`.
+The failure was introduced by the previous patch: shell variables inside Kotlin's triple-quoted \`engineSetup\` string were left as raw \`$WIREPROXY_...\` templates, so the Kotlin compiler interpreted them as Kotlin interpolation.
+
+### Fix in this update
+- Escaped every WireProxy shell variable in the Kotlin raw string with Kotlin's literal-dollar form \`$WIREPROXY_...\`.
+- Shell command semantics are preserved; only Kotlin interpolation is prevented.
+- No installer behavior or WireProxy version/checksum changed.
+
+### Validation
+- Retrieved and inspected the full Android job log; exact failure confirmed at \`:app:compileDebugKotlin\`.
+- Source-level check confirms no unescaped \`$WIREPROXY_...\` variables remain in \`engineSetup\`.
+- Fresh Gradle/CI validation is pending; do not claim APK build success until \`:app:testDebugUnitTest\` and \`:app:assembleDebug\` complete successfully.
+
+### Next steps
+1. Inspect the new workflow run for this commit.
+2. Verify Python/native tests and Android unit tests/APK assembly pass.
+3. Download the ARM64 debug APK artifact and verify checksum/package.
+4. Retry Install All on-device and confirm WireProxy, OpenCV, ONNX Runtime, llama.cpp and \`.engines-ready\`.

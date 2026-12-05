@@ -189,18 +189,18 @@ class DebianRuntime(
             /opt/lora-data-maker/.venv/bin/python -m pip install --no-cache-dir -e '/opt/lora-data-maker[web,tagger,quality,caption-onnx,caption-vlm,playwright-linux,chromium]'
             WIREPROXY_ARCHIVE=/tmp/wireproxy-v1.1.2-linux-arm64.tar.gz
             WIREPROXY_DIR=/tmp/wireproxy-v1.1.2
-            rm -rf "$WIREPROXY_DIR"
-            mkdir -p "$WIREPROXY_DIR"
+            rm -rf "${'$'}WIREPROXY_DIR"
+            mkdir -p "${'$'}WIREPROXY_DIR"
             curl -fL --retry 3 --connect-timeout 20 --max-time 180 \
               https://github.com/windtf/wireproxy/releases/download/v1.1.2/wireproxy_linux_arm64.tar.gz \
-              -o "$WIREPROXY_ARCHIVE"
-            echo "aa234db9ef0b2774cb04a79f391bd41c2ededd815fc1a1c720cfdc693c70898d  $WIREPROXY_ARCHIVE" | sha256sum -c -
-            tar -xzf "$WIREPROXY_ARCHIVE" -C "$WIREPROXY_DIR"
-            WIREPROXY_BIN="$(find "$WIREPROXY_DIR" -type f -name wireproxy -perm /111 | head -n 1)"
-            test -n "$WIREPROXY_BIN"
-            install -m 0755 "$WIREPROXY_BIN" /usr/local/bin/wireproxy
+              -o "${'$'}WIREPROXY_ARCHIVE"
+            echo "aa234db9ef0b2774cb04a79f391bd41c2ededd815fc1a1c720cfdc693c70898d  ${'$'}WIREPROXY_ARCHIVE" | sha256sum -c -
+            tar -xzf "${'$'}WIREPROXY_ARCHIVE" -C "${'$'}WIREPROXY_DIR"
+            WIREPROXY_BIN="$(find "${'$'}WIREPROXY_DIR" -type f -name wireproxy -perm /111 | head -n 1)"
+            test -n "${'$'}WIREPROXY_BIN"
+            install -m 0755 "${'$'}WIREPROXY_BIN" /usr/local/bin/wireproxy
             wireproxy --help >/dev/null
-            rm -rf "$WIREPROXY_DIR" "$WIREPROXY_ARCHIVE"
+            rm -rf "${'$'}WIREPROXY_DIR" "${'$'}WIREPROXY_ARCHIVE"
             /opt/lora-data-maker/.venv/bin/python -c "import cv2, numpy, onnxruntime, llama_cpp; print('OpenCV', cv2.__version__); print('NumPy', numpy.__version__); print('ONNX Runtime', onnxruntime.__version__); print('llama-cpp-python', llama_cpp.__version__)"
             vips --version
             wireproxy --help >/dev/null
