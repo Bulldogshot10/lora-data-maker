@@ -587,3 +587,50 @@ The user explicitly requested a new branch and a full Android APK for this repos
 - No physical Android device or emulator run was performed. First-boot Debian installation, app-private storage behavior, document-picker upload, Downloads export, live Google/Bing/website scraping, WireGuard route, ONNX inference, and local GGUF inference still require validation on an arm64 handset.
 - The local `llama-cpp-python` CPU/OpenBLAS compile is deliberately best-effort. If it fails on the handset, the deterministic and Gemini/OpenAI-compatible API caption paths remain usable.
 - The APK is a **debug** build for **arm64-v8a only**; a Play Store/release-signed build and other ABIs are not included.
+
+
+## Session checkpoint / handoff (2026-12-05, Android launcher icon and main-branch feature access)
+
+### Current task and scope
+The user requested the supplied launcher icon, a visible Install All Core Engines action, and full access to the feature set in the repository's main branch from the standalone Android APK. Target repository: Bulldogshot10/lora-data-maker. Work target: existing android/native-core branch; no new branch was created.
+
+### Findings
+- GitHub compare confirms android/native-core is 55 commits ahead of main and 0 commits behind; the Python backend source already contains the main-branch feature implementation.
+- The Android Gradle app bundles src/** and tools/** into the app-private Debian backend ZIP.
+- Full Studio already launches the bundled main-branch WebUI on loopback in Android WebView. This is the feature-complete interface for advanced project settings, gallery curation, scraper controls/date filters/SafeSearch, WireGuard, WD14/JoyTag presets, deterministic/local/API VLM captions, model uploads, quality filters, crop/resize, Kohya export, and ZIP packaging.
+- The native Compose screens are intentionally shorter workflows and do not duplicate every detailed WebUI form.
+
+### Changes in this task
+- android/app/src/main/res/mipmap-nodpi/ic_launcher_foreground.webp: replaced with the icon supplied in this conversation, resized for the launcher resource.
+- WorkspaceScreens.kt: added an Overview quick action for Install All Core Engines, a direct Full Studio action, an installer action on the not-yet-installed Full Studio screen, and enabled Android picker-backed content:// access while keeping ordinary WebView filesystem access disabled.
+- WorkspaceApp.kt: wired the Overview actions to the existing installer service and Full Studio route/start action.
+- docs/ANDROID_APK.md: documented the full main-branch feature surface and the Android picker upload bridge.
+
+### Feature inventory
+Implemented in source; build/CI pending
+- Supplied launcher artwork is wired to the existing adaptive launcher icon resource.
+- Overview exposes Install All Core Engines without requiring navigation to Pipeline.
+- Overview can navigate to and launch Full Studio directly.
+- Full Studio retains the original main-branch WebUI, with access to the complete bundled Python workflow.
+- WebView allows picker-provided content:// URIs for uploads while allowFileAccess remains disabled.
+
+Partial / needs verification
+- Native Compose screens remain streamlined entry points. The complete advanced configuration and gallery experience is provided by Full Studio's embedded main-branch WebUI rather than duplicated as native Compose forms.
+- The new code has not yet passed a fresh Android CI build or physical-device test.
+- First-install Debian bootstrap, file uploads for images/GGUF/WireGuard, ZIP downloads, live scraping, WireGuard routing, and model inference still need handset verification.
+
+Not implemented / deferred
+- A separate native Compose reimplementation of every main-branch WebUI control is not part of this change; Full Studio embeds the existing complete UI.
+- Native NDK linkage of OpenCV/libvips/ONNX/llama.cpp adapters remains separate from the working Debian PRoot runtime.
+
+### Validation
+- Read AGENTS.md, agent.md, goal.md, docs/ANDROID_APK.md, the Android Compose screens, the Android service/runtime bootstrap, and the main-branch WebUI API/controls.
+- Confirmed android/native-core contains all current main commits (compare status: ahead 55, behind 0).
+- Existing branch CI run 47527020737 passed before this task. This does not validate the new changes.
+- A local Git clone/build could not be started because this environment could not resolve github.com. No build/test pass is claimed for this change; a fresh GitHub Actions run must be inspected after commit.
+
+### Next steps
+1. Inspect the new android/native-core GitHub Actions run and its actual logs; require Python/native tests, Android unit tests, and :app:assembleDebug to pass before treating the APK build as validated.
+2. Download the resulting APK artifact and verify the adaptive icon on a launcher.
+3. Install on an arm64 Android handset; test fresh Install All, Full Studio startup, image/GGUF/WireGuard picker uploads, ZIP download, and scraper/pipeline actions.
+4. Update this checkpoint with the exact CI run, artifact checksum, and device-test results.

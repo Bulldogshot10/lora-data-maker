@@ -42,9 +42,11 @@ The Compose shell has Overview, Datasets, Scraper, Pipeline, Full Studio, and Se
 - **Datasets** creates app-private projects and imports images through Android's document picker. C++ validates paths, copies image files, and updates `images.jsonl`.
 - **Scraper** runs the Android NDJSON worker in PRoot, verifies the result manifest and SHA-256 checksums, then imports accepted images through C++.
 - **Pipeline** exposes one-tap dataset preparation plus individual validate, clean/dedup, process, tag, clean-tags, caption, export, and pack commands.
-- **Full Studio** embeds the original main-branch WebUI in Android WebView. The server is launched locally inside Debian and bound to `127.0.0.1:8787). File upload and ZIP downloads are bridged to Android's file picker and Download Manager.
+- **Full Studio** embeds the original main-branch WebUI in Android WebView. The server is launched locally inside Debian and bound to `127.0.0.1:8787. File upload and ZIP downloads are bridged to Android's file picker and Download Manager.
 
 The Full Studio WebUI preserves the detailed main-branch settings and workflows, including date filters, SafeSearch, tagger presets, trigger/caption configuration, local and API VLM providers, quality filters, gallery curation, Kohya export, ZIP packaging, and WireGuard configuration.
+
+The native Overview screen exposes Install All Core Engines and a direct Open Full Studio action. Full Studio is the complete main-branch interface, not a reduced Android reimplementation; the Compose screens are native shortcuts for common operations. WebView keeps filesystem URL access disabled while allowing content:// access only for files returned by the Android picker, so image, GGUF, and WireGuard configuration uploads work from the embedded UI.
 
 Native-created datasets are mounted into Debian and initialized with a Python project config on first use, so existing imported images are visible to the Python pipeline. Both the native dataset UI and Full Studio operate on the same app-private dataset directories.
 

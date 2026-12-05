@@ -172,7 +172,18 @@ fun WorkspaceApp(
             },
             entryProvider = entryProvider {
                 entry<OverviewDestination> {
-                    OverviewScreen(state, runtimeStatus, viewModel::refresh)
+                    OverviewScreen(
+                        state = state,
+                        runtimeStatus = runtimeStatus,
+                        onRefresh = viewModel::refresh,
+                        onInstallRuntime = onInstallRuntime,
+                        onOpenFullStudio = {
+                            backStack.select(StudioDestination)
+                            if (runtimeStatus.runtimeReady && !runtimeStatus.webUiActive) {
+                                onStartWebUi()
+                            }
+                        },
+                    )
                 }
                 entry<DatasetsDestination> {
                     DatasetsScreen(
@@ -209,6 +220,7 @@ fun WorkspaceApp(
                 entry<StudioDestination> {
                     FullStudioScreen(
                         runtimeStatus = runtimeStatus,
+                        onInstallRuntime = onInstallRuntime,
                         onStartWebUi = onStartWebUi,
                         onStopWebUi = onStopWebUi,
                     )

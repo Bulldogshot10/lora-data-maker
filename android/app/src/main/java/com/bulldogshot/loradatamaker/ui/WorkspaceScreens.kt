@@ -35,6 +35,7 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.CloudDownload
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Storage
@@ -84,7 +85,18 @@ fun OverviewScreen(
     state: WorkspaceUiState,
     runtimeStatus: BackendStatus,
     onRefresh: () -> Unit,
+    onInstallRuntime: () -> Unit,
+    onOpenFullStudio: () -> Unit,
 ) {
+    val installing = runtimeStatus.phase == BackendPhase.Installing
+    val installEnabled = runtimeStatus.phase !in setOf(
+        BackendPhase.Installing,
+        BackendPhase.Starting,
+        BackendPhase.Running,
+        BackendPhase.Scraping,
+        BackendPhase.Stopping,
+    ) && !runtimeStatus.webUiActive
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -127,6 +139,56 @@ fun OverviewScreen(
                     Text(state.message, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall)
                 }
                 state.error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            }
+        }
+
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text("RUNTIME SETUP", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                Text(
+                    "Provision the app-private Debian environment and the complete processing stack in one step.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
+                Button(
+                    onClick = onInstallRuntime,
+                    enabled = installEnabled,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    if (installing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(Modifier.size(9.dp))
+                        Text("Installing Core Engines…")
+                    } else {
+                        Icon(Icons.Outlined.CloudDownload, contentDescription = null)
+                        Spacer(Modifier.size(9.dp))
+                        Text("Install All Core Engines")
+                    }
+                }
+                OutlinedButton(
+                    onClick = onOpenFullStudio,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Icon(Icons.Outlined.Language, contentDescription = null)
+                    Spacer(Modifier.size(9.dp))
+                    Text("Open Full Studio · Main Features")
+                }
+                Text(
+                    runtimeStatus.message,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
         }
 
@@ -712,6 +774,7 @@ fun PipelineScreen(
 @Composable
 fun FullStudioScreen(
     runtimeStatus: BackendStatus,
+    onInstallRuntime: () -> Unit,
     onStartWebUi: () -> Unit,
     onStopWebUi: () -> Unit,
 ) {
@@ -777,8 +840,30 @@ fun FullStudioScreen(
         if (!runtimeStatus.runtimeReady) {
             InfoPanel(
                 "Runtime not installed",
-                "Open Pipeline and tap Install All to provision PRoot, Debian, Python, Chromium, OpenCV, libvips, ONNX Runtime, and llama.cpp.",
+                "Install All provisions Debian PRoot, Python, Chromium/Playwright, OpenCV, libvips, ONNX Runtime, llama.cpp, and WireGuard proxy support.",
             )
+            if (runtimeStatus.phase == BackendPhase.Installing) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+            Text(
+                runtimeStatus.message,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Button(
+                onClick = onInstallRuntime,
+                enabled = runtimeStatus.phase != BackendPhase.Installing,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    if (runtimeStatus.phase == BackendPhase.Installing) {
+                        "Installing Core Engines…"
+                    } else {
+                        "Install All Core Engines"
+                    },
+                )
+            }
+            runtimeStatus.error?.let { InfoPanel("Installer error", it) }
         } else if (runtimeStatus.webUiActive) {
             Text(
                 if (pageLoaded) "LOCAL SERVER · CONNECTED" else "LOCAL SERVER · CONNECTING",
@@ -793,7 +878,9 @@ fun FullStudioScreen(
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
                         settings.allowFileAccess = false
-                        settings.allowContentAccess = false
+                        // Android's Storage Access Framework returns content:// URIs.
+                        // Keep filesystem URL access disabled; enable only picker-backed content URIs.
+                        settings.allowContentAccess = true
                         settings.javaScriptCanOpenWindowsAutomatically = false
                         settings.setSupportMultipleWindows(false)
                         webChromeClient = object : WebChromeClient() {
@@ -858,7 +945,7 @@ fun FullStudioScreen(
         } else {
             InfoPanel(
                 "Full Studio is stopped",
-                "Launch the local WebUI to access project management, full scraper settings, date filters, SafeSearch, WireGuard, tagger presets, local/API caption providers, quality controls, gallery curation, Kohya export, and ZIP downloads.",
+                "Launch the complete main-branch workspace for project management, gallery curation, advanced scraping and date filters, SafeSearch, WireGuard, WD14/JoyTag presets, deterministic and VLM captions, quality filters, face crop, Kohya export, and ZIP downloads.",
             )
             runtimeStatus.error?.let { InfoPanel("Runtime error", it) }
         }
