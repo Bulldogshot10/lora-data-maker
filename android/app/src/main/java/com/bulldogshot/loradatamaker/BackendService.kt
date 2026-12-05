@@ -59,7 +59,7 @@ class BackendService : Service() {
                         "Operation cancelled by user.",
                     )
                 }
-                BackendState.setRuntimeStatus(app.runtime.isReady(), app.runtime.isBrowserReady())
+                BackendState.setRuntimeStatus(app.runtime.isReady(), app.runtime.isBrowserReady(), app.runtime.isEngineReady())
                 BackendState.appendLog("Operation cancelled by user.")
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf(startId)
@@ -104,7 +104,7 @@ class BackendService : Service() {
         try {
             BackendState.set(
                 BackendPhase.Installing,
-                "Installing Debian and the isolated Python scraper runtime…",
+                "Installing PRoot, Debian, scraper, and all core engines…",
             )
             app.runtime.install(trace, BackendState::appendLog)
             coroutineContext.ensureActive()
@@ -112,7 +112,7 @@ class BackendService : Service() {
                 "Python scraper environment did not create its readiness marker."
             }
 
-            BackendState.setRuntimeStatus(true, app.runtime.isBrowserReady())
+            BackendState.setRuntimeStatus(true, app.runtime.isBrowserReady(), app.runtime.isEngineReady())
             trace.record(
                 "installer_ready",
                 "install",
@@ -124,9 +124,9 @@ class BackendService : Service() {
             BackendState.set(
                 BackendPhase.Ready,
                 if (app.runtime.isBrowserReady()) {
-                    "Debian, Python, Playwright, and Chromium are ready."
+                    "Debian, Python, Playwright, Chromium, OpenCV, libvips, ONNX Runtime, and llama.cpp are ready."
                 } else {
-                    "Debian and Python are ready. Chromium setup needs attention."
+                    "Core engines are installed. Chromium setup needs attention."
                 },
             )
         } catch (cancelled: CancellationException) {
