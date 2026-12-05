@@ -56,13 +56,15 @@ class BackendService : Service() {
                 webUiJob?.cancel()
                 webUiJob = null
                 BackendState.setWebUiActive(false, "Full Studio stopped.")
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf(startId)
+                if (operation?.isActive != true) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    stopSelf(startId)
+                }
                 return START_NOT_STICKY
             }
 
             ACTION_WEB_START -> {
-                if (webUiJob?.isActive == true) return START_NOT_STICKY
+                if (webUiJob?.isActive == true || operation?.isActive == true) return START_NOT_STICKY
                 if (!app.runtime.isReady()) {
                     BackendState.set(BackendPhase.Missing, "Install All before opening Full Studio.")
                     BackendState.appendLog("Full Studio requires the complete PRoot and core engine setup.")
@@ -99,13 +101,13 @@ class BackendService : Service() {
             }
 
             ACTION_INSTALL -> {
-                if (operation?.isActive == true) return START_NOT_STICKY
+                if (operation?.isActive == true || webUiJob?.isActive == true) return START_NOT_STICKY
                 startAsForeground("Installing Debian scraper runtime…")
                 operation = scope.launch { installScraperRuntime() }
             }
 
             ACTION_PIPELINE -> {
-                if (operation?.isActive == true) {
+                if (operation?.isActive == true || webUiJob?.isActive == true) {
                     BackendState.appendLog("Another background operation is already running.")
                     return START_NOT_STICKY
                 }
@@ -117,7 +119,7 @@ class BackendService : Service() {
             }
 
             ACTION_SCRAPE -> {
-                if (operation?.isActive == true) {
+                if (operation?.isActive == true || webUiJob?.isActive == true) {
                     BackendState.appendLog("Another background operation is already running.")
                     return START_NOT_STICKY
                 }
@@ -192,8 +194,11 @@ class BackendService : Service() {
             BackendState.appendLog("ERROR: " + error.stackTraceToString())
         } finally {
             runCatching { trace.close() }
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            if (operation === coroutineContext[Job]) operation = null
+            if (webUiJob?.isActive != true) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
         }
     }
 
@@ -323,8 +328,11 @@ class BackendService : Service() {
         } finally {
             scraperSession = null
             session?.let { app.runtime.releaseCommand(it) }
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            if (operation === coroutineContext[Job]) operation = null
+            if (webUiJob?.isActive != true) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
         }
     }
 
