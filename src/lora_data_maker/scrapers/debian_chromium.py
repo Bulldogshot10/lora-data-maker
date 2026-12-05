@@ -35,7 +35,12 @@ def webview_cookie_session_path(page_url: str | None) -> Path | None:
     if not page_url:
         return None
     parsed = urlsplit(page_url)
-    if parsed.scheme != "https" or not parsed.hostname:
+    if (
+        parsed.scheme != "https"
+        or not parsed.hostname
+        or parsed.username is not None
+        or parsed.password is not None
+    ):
         return None
     hostname = parsed.hostname.encode("idna").decode("ascii").lower()
     if not re.fullmatch(r"[a-z0-9.-]{1,253}", hostname):

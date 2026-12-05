@@ -535,3 +535,5 @@ The user explicitly requested a new branch and a full Android APK for this repos
   3. `tests/test_playwright_site.py::test_site_scraper_reuses_browser_session_and_captures_cookies`: the production `PlaywrightSiteScraper` call did not pass `page_url` to `create_site_browser`, so the Android session seed could not be selected.
 - Fixes prepared: import `json` and `re`; add optional `page_url` to the site-browser factory; pass the page URL through from the scraper; use the same-host cookie seed path for Debian Playwright.
 - Gradle build and Android unit tests were skipped because the Python test step failed. No APK artifact or device test exists yet.
+
+- Follow-up run `47508641516`: compile passed; pytest reported **413 passed, 1 failed, 2 skipped, 1 deselected**. The remaining failure was `test_android_cookie_seed_path_is_scoped_to_https_hostname`: the path helper accepted a URL containing embedded username/password. The helper now rejects URL credentials, matching the input policy on the Android login screen and the website scraper.
