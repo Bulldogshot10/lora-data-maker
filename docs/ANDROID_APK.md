@@ -1,135 +1,73 @@
 # Standalone Android Native App
 
-The Android application is being refactored into a native Kotlin/Jetpack Compose frontend with a C++20 core. Debian PRoot is the isolated environment for the Python scraper and headless browser. Termux and the previous FastAPI WebView frontend are not required.
+The Android app combines a Kotlin/Jetpack Compose shell, a C++20 dataset core, and the complete existing Python dataset workflow running inside an app-private Debian PRoot environment. No Termux installation or LAN server is required.
 
 ## Architecture
 
 ```text
 Android APK
-  ├── Kotlin / Jetpack Compose / Material 3
-  │     ├── adaptive navigation and native screens
-  │     ├── ViewModel / StateFlow
-  │     ├── Android document picker
+  ├── Kotlin / Jetpack Compose
+  │     ├── Overview, Datasets, Scraper, Pipeline, Full Studio, Settings
+  │     ├── Android document picker and download integration
   │     └── NativeCoreRepository
-  │             └── JNI (paths/configuration, not image pixel buffers)
   │
-  ├── Native C++ Core (C++20 / NDK)
-  │     ├── Dataset Manager (implemented)
-  │     ├── Processing Engine (adapter slots)
-  │     │     ├── OpenCV (not linked)
-  │     │     └── libvips (not linked)
-  │     └── AI Engine (adapter slots)
-  │           ├── ONNX Runtime (not linked)
-  │           └── llama.cpp (not linked)
+  ├── C++20 / NDK core
+  │     └── Dataset Manager + JNI
+  │           ├── project metadata and native image index
+  │           └── verified import into app-private datasets
   │
   └── App-private Debian PRoot
-        └── Python Scraper Worker
-              ├── ScraperManager
-              ├── Playwright / Chromium
-              └── per-job staging + SHA-256 manifest
-                       └── Android verifies files
-                             └── C++ imports into dataset
+        ├── Python CLI and the existing main-branch WebUI
+        │     ├── validate / reconcile / dedup / quality filters
+        │     ├── resize / crop / face crop
+        │     ├── WD14 / JoyTag and tag cleanup
+        │     ├── deterministic / ONNX / local VLM / API captions
+        │     ├── Kohya export and ZIP packaging
+        │     ├── gallery / curation / project settings
+        │     └── full scraper controls and WireGuard proxy settings
+        ├── OpenCV, libvips, ONNX Runtime
+        ├── llama-cpp-python and llama.cpp CLI/server
+        ├── wireproxy
+        └── Playwright / Chromium
 ```
 
-C++ owns dataset folders, project metadata, and imports. Python only discovers/downloads images into a per-job staging folder. It does not write to active dataset folders or modify the native image index.
+The C++ Dataset Manager owns Android dataset folders, project metadata, image imports, and the native image index. The full existing Python pipeline is retained in Debian so that the main-branch feature set remains available while the C++ processing and AI adapters are developed.
+
+**Runtime boundary:** OpenCV, libvips, ONNX Runtime, llama.cpp, and wireproxy are installed inside Debian PRoot for the retained Python workflow. They are not yet linked as Android NDK libraries to the native C++ Processing Engine / AI Engine. The native C++ adapter slots therefore remain pending; the Debian runtime is the working compatibility layer for the full main-branch workflow.
 
 ## Frontend
 
-| Layer | Technology |
-|---|---|
-| UI | Kotlin + Jetpack Compose |
-| Components | Material 3 |
-| Adaptive navigation | Material 3 Adaptive Navigation Suite |
-| Navigation | Navigation 3 |
-| State | ViewModel + StateFlow |
-| Async | Kotlin Coroutines |
-| File access | Android Storage Access Framework |
-| Native bridge | JNI |
+The Compose shell has Overview, Datasets, Scraper, Pipeline, Full Studio, and Settings screens. Navigation adapts between a bottom bar, rail, and drawer.
 
-The current screens are Overview, Datasets, Scraper, Pipeline, and Settings. The navigation adapts between a bottom bar, rail, and drawer as the window changes size.
+- **Datasets** creates app-private projects and imports images through Android's document picker. C++ validates paths, copies image files, and updates `images.jsonl`.
+- **Scraper** runs the Android NDJSON worker in PRoot, verifies the result manifest and SHA-256 checksums, then imports accepted images through C++.
+- **Pipeline** exposes one-tap dataset preparation plus individual validate, clean/dedup, process, tag, clean-tags, caption, export, and pack commands.
+- **Full Studio** embeds the original main-branch WebUI in Android WebView. The server is launched locally inside Debian and bound to `127.0.0.1:8787). File upload and ZIP downloads are bridged to Android's file picker and Download Manager.
 
-## Native C++ core
+The Full Studio WebUI preserves the detailed main-branch settings and workflows, including date filters, SafeSearch, tagger presets, trigger/caption configuration, local and API VLM providers, quality filters, gallery curation, Kohya export, ZIP packaging, and WireGuard configuration.
 
-The Android module lives in `android/core-native`.
+Native-created datasets are mounted into Debian and initialized with a Python project config on first use, so existing imported images are visible to the Python pipeline. Both the native dataset UI and Full Studio operate on the same app-private dataset directories.
 
-Implemented in source:
-- C++20 static engine and JNI shared library.
-- Dataset Manager creates and lists projects.
-- Creates app-private dataset directories and metadata.
-- Imports supported images, updates `images.jsonl`, and rejects malformed dataset IDs and unsafe paths.
-- Android picker content URIs are copied to app-private temporary files before file paths are sent through JNI.
+## Install All: Debian and core runtimes
 
-Not linked in this APK:
-- OpenCV and libvips processing.
-- ONNX Runtime inference.
-- llama.cpp inference.
+The **Install All · PRoot + Core Engines** action provisions the full private runtime:
 
-The Processing Engine and AI Engine report `adapter_pending`; the UI does not claim those runtimes are ready.
+1. Create the PRoot prefix and native binary links.
+2. Install Debian if it is not already present.
+3. Extract the Python package and create the scraper / WebUI virtual environment.
+4. Install Python web, tagging, image-quality, ONNX-caption, and local-VLM dependencies.
+5. Install Debian Chromium and ChromiumDriver, then run a headless Playwright smoke test.
+6. Install OpenCV, libvips, OpenBLAS, build tools, and the ONNX Runtime dependencies.
+7. Build `llama-cpp-python` for the device, install the ARM64 llama.cpp CLI/server binaries, and run version checks.
+8. Install `wireproxy` for the optional per-scrape WireGuard proxy.
 
-## Python scraper worker
+The engine readiness marker is written only after the required installation checks pass. The installer reuses a verified Debian rootfs and installed runtimes on subsequent launches.
 
-The APK installs Debian inside the app-private PRoot prefix and creates a Python virtual environment. The worker communicates over newline-delimited JSON (NDJSON).
+The installer creates a JSONL trace under app-private storage. Scraper and Settings screens provide **Share installer trace**. The trace records stage names, command summaries, start/end timestamps, duration, exit codes, PTY output, and exception stacks. Environment variables and API keys are not included.
 
-Supported scraper backends:
-- `playwright-google`
-- `playwright-bing`
-- `playwright-site`
-- `chromium`
-- `duckduckgo`
-- `google`
-- `direct`
+### Debian alias fix
 
-Worker entry point: `tools/android_scraper_worker.py`.
-
-The worker accepts a validated job JSON, emits progress/log events, writes the complete result to `result.json`, and writes image files only inside that job's staging folder. The result manifest records relative paths, file sizes, source URLs, content types, and SHA-256 checksums.
-
-After the worker exits, Android:
-1. Checks the job ID and result schema.
-2. Rejects absolute/traversal paths, symbolic links, missing files, oversized images, and oversized batches.
-3. Recomputes and verifies each SHA-256.
-4. Imports verified files with the C++ Dataset Manager.
-5. Removes staging after successful import; failed staging is preserved for inspection.
-
-The PTY carries only progress/log/summary messages; the complete manifest stays on disk to avoid oversized terminal lines. Browser automation is headless. Interactive desktop Chromium sign-in is not included in this build.
-
-## Debian installer and exit-code trace
-
-Each install creates a structured JSONL trace in app-private storage:
-
-```text
-files/diagnostics/install-YYYYMMDD-HHMMSS-SSS.jsonl
-```
-
-The latest filename is saved in `install-latest.txt`. The Scraper and Settings screens provide **Share installer trace**.
-
-The trace includes:
-- stage name and command summary;
-- start/end timestamps and duration;
-- exact exit code, including PRoot spawn failures;
-- PTY terminal output;
-- exception type, message, and stack trace.
-
-PRoot commands run under a PTY, so stdout/stderr are recorded as a combined terminal stream. Trace output is bounded and does not include environment variables or API keys.
-
-### Confirmed Debian install bug
-
-The old command was:
-
-```bash
-pr-cli install debian --override-alias debian
-```
-
-The pinned upstream installer rejects this because `debian` is already a registered distribution alias. It returns `distribution with alias 'debian' already exists` before downloading the root filesystem.
-
-The Android runtime now uses:
-
-```bash
-pr-cli install debian
-```
-
-It also reuses an already-installed root filesystem on retry, verifies the Python environment by importing its dependencies, and marks Chromium ready only after the Playwright headless smoke test succeeds.
-
-This is a deterministic source-level correction. A device trace is still required to establish whether this was the only failure on a particular handset.
+The previous command `pr-cli install debian --override-alias debian` failed because the alias was already registered. The runtime now calls `pr-cli install debian` and reuses an existing Debian rootfs.
 
 ## Build
 
@@ -146,44 +84,29 @@ cd android
 
 Requirements:
 - JDK 21
-- Android SDK platform 37
+- Android SDK platform 37.1
 - Android NDK 27.2.12479018
 - CMake 3.22.1
-- Gradle 9.8.2 via the checked-in wrapper
+- Gradle wrapper from the repository
 
-The current target ABI is `arm64-v8a`. The debug APK output is:
+The current target ABI is `arm64-v8a`. Version 0.3.0 builds to:
 
 ```text
 android/app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The GitHub Actions workflow runs Python tests, a host-compiled C++ Dataset Manager test, Android unit tests, and the arm64 APK build.
+GitHub Actions runs the Python tests, host-compiled C++ Dataset Manager tests, Android unit tests, and the ARM64 APK build.
 
 ## Storage
 
-- Debian and its private home live inside Android app-private storage.
+- Debian, Python environments, models, and runtime binaries live in Android app-private storage.
 - Native datasets live under `filesDir/datasets/<dataset-id>`.
-- Scraper jobs live inside Debian at `/opt/lora-data-maker/android-staging/<job-id>`.
-- No Android root, Termux installation, LAN server, or external storage permission is required for the current dataset import.
-- Clearing app data or uninstalling removes Debian and private datasets.
+- Scraper staging lives inside Debian at `/opt/lora-data-maker/android-staging/<job-id>`.
+- Full Studio binds the app-private datasets directory into Debian at `/mnt/ldm-workspace`.
+- Uninstalling or clearing app data removes Debian and private datasets.
 
 PRoot is user-space process/filesystem emulation under the app UID, not a hardware VM or Android root environment.
 
-## Current implementation status
+## Verification status
 
-| Feature | Status |
-|---|---|
-| Native Compose UI + adaptive navigation | Implemented in source |
-| C++ JNI core + Dataset Manager | Implemented in source |
-| Android picker image import | Implemented in source |
-| Python NDJSON scraper worker | Implemented in source |
-| Debian PRoot bootstrap and trace | Implemented in source |
-| Chromium / Playwright setup smoke test | Implemented in source |
-| Scrape → checksum verification → native import | Implemented in source |
-| OpenCV processing | Not linked |
-| libvips processing | Not linked |
-| ONNX Runtime inference | Not linked |
-| llama.cpp inference | Not linked |
-| Full native process/tag/caption/export pipeline | Not implemented |
-
-CI success must be followed by arm64 handset verification. No physical-device result should be inferred from a successful Linux build.
+CI can verify source tests and APK assembly, but it cannot verify Debian downloads, ARM64 runtime linking, Chromium startup, WebView networking, file uploads, WireGuard routing, or model inference on a physical handset. Those require on-device smoke testing. A passing APK build must not be treated as proof of all guest runtimes working on a device.
