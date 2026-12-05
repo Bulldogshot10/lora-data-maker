@@ -119,7 +119,20 @@ private fun MainScreen() {
                         Text("Start local backend")
                     }
                 }
-                BackendPhase.Installing, BackendPhase.Starting, BackendPhase.Stopping, BackendPhase.Checking -> {
+                BackendPhase.Installing, BackendPhase.Starting -> {
+                    Text("The setup process is active. Keep the app installed and allow its foreground notification.")
+                    OutlinedButton(
+                        onClick = {
+                            val intent = Intent(context, BackendService::class.java)
+                                .setAction(BackendService.ACTION_STOP)
+                            context.startService(intent)
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text("Cancel setup")
+                    }
+                }
+                BackendPhase.Stopping, BackendPhase.Checking -> {
                     Text("The setup process is active. Keep the app installed and allow its foreground notification.")
                 }
                 BackendPhase.Running -> Unit
