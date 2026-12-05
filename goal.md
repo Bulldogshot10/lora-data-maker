@@ -524,3 +524,14 @@ The user explicitly requested a new branch and a full Android APK for this repos
 - The Android build checkout now initializes only the top-level `android/vendor/proot-host` submodule. The upstream PRoot repository contains unrelated nested vendor submodules (including Samba, Bionic, and musl); its Android engine module builds from the checked-in native JNI libraries and PTY JNI CMake source, so those nested repositories are not required. Build docs match this non-recursive checkout.
 - The setup UI now exposes a cancel action during Debian installation/startup.
 - No Gradle/Python/device validation has completed yet. The first workflow attempt was cancelled by a follow-up push while still in checkout; validate the newest commit's Actions run.
+
+
+### Python CI result and fix (2026-12-05, run 47508487539)
+- Checkout of the pinned top-level PRoot submodule succeeded; Python dependency installation succeeded; `python -m compileall -q src tests` succeeded.
+- Core pytest result: **411 passed, 3 failed, 2 skipped, 1 deselected**.
+- Exact failures:
+  1. `tests/test_debian_chromium.py::test_debian_chromium_applies_user_confirmed_webview_cookie_seed`: missing `json` import in the new browser adapter.
+  2. `tests/test_debian_chromium.py::test_android_cookie_seed_path_is_scoped_to_https_hostname`: missing `re` import in the same module.
+  3. `tests/test_playwright_site.py::test_site_scraper_reuses_browser_session_and_captures_cookies`: the production `PlaywrightSiteScraper` call did not pass `page_url` to `create_site_browser`, so the Android session seed could not be selected.
+- Fixes prepared: import `json` and `re`; add optional `page_url` to the site-browser factory; pass the page URL through from the scraper; use the same-host cookie seed path for Debian Playwright.
+- Gradle build and Android unit tests were skipped because the Python test step failed. No APK artifact or device test exists yet.

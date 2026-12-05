@@ -40,11 +40,12 @@ def create_site_browser(
     timeout: float = 5.0,
     auto_launch: bool = False,
     headless: bool = False,
+    page_url: str | None = None,
 ):
     """Create the CDP adapter for the isolated, persistent website profile."""
     runtime = os.environ.get("LORA_DATA_MAKER_BROWSER_RUNTIME", "").strip().lower()
     if runtime in {"playwright", "debian"}:
-        from .debian_chromium import DebianChromium
+        from .debian_chromium import DebianChromium, webview_cookie_session_path
 
         # The app's Debian guest has no X server; website capture therefore
         # uses the same persistent profile in headless mode.
@@ -54,6 +55,7 @@ def create_site_browser(
             executable=os.environ.get("CHROME_EXECUTABLE", "").strip() or "/usr/bin/chromium",
             initial_url="about:blank",
             headless=True,
+            cookie_seed_file=webview_cookie_session_path(page_url),
         )
 
     from .existing_chromium import ExistingChromium
@@ -293,7 +295,9 @@ class PlaywrightSiteScraper:
         )
 
     def _capture(self, url: str, limit: int) -> list[ImageResult]:
-        browser = create_site_browser(timeout=self.timeout, auto_launch=False, headless=False)
+        browser = create_site_browser(
+            timeout=self.timeout, auto_launch=False, headless=False, page_url=url
+        )
         results: list[ImageResult] = []
         seen: set[str] = set()
         with browser:
