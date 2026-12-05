@@ -178,7 +178,12 @@ fun WorkspaceApp(
                     )
                 }
                 entry<PipelineDestination> {
-                    PipelineScreen(state)
+                    PipelineScreen(
+                        state = state,
+                        runtimeStatus = runtimeStatus,
+                        onInstallRuntime = onInstallRuntime,
+                        onCancelOperation = onCancelOperation,
+                    )
                 }
                 entry<SettingsDestination> {
                     SettingsScreen(
