@@ -31,9 +31,13 @@ class DebianRuntime(
             else -> legacyRootfs
         }
 
+    fun isEngineReady(): Boolean =
+        File(rootfs, "opt/lora-data-maker/.engines-ready").isFile
+
     fun isReady(): Boolean =
         File(rootfs, "opt/lora-data-maker/.scraper-ready").isFile &&
-            File(rootfs, "opt/lora-data-maker/.venv/bin/python").isFile
+            File(rootfs, "opt/lora-data-maker/.venv/bin/python").isFile &&
+            isEngineReady()
 
     fun isBrowserReady(): Boolean =
         File(rootfs, "opt/lora-data-maker/.browser-ready").isFile &&
@@ -134,11 +138,11 @@ class DebianRuntime(
                 export DEBIAN_FRONTEND=noninteractive
                 rm -f /opt/lora-data-maker/.scraper-ready
                 apt-get update
-                apt-get install -y --no-install-recommends python3 python3-venv python3-pip ca-certificates curl libjpeg62-turbo zlib1g
+                apt-get install -y --no-install-recommends python3 python3-venv python3-pip python3-opencv python3-numpy ca-certificates curl libjpeg62-turbo zlib1g libopencv-dev libvips-dev libvips-tools libopenblas0 libgomp1
                 python3 --version
-                python3 -m venv /opt/lora-data-maker/.venv
+                python3 -m venv --system-site-packages /opt/lora-data-maker/.venv
                 /opt/lora-data-maker/.venv/bin/python -m pip install --upgrade pip setuptools wheel
-                /opt/lora-data-maker/.venv/bin/python -m pip install --no-cache-dir -e '/opt/lora-data-maker[playwright-linux,chromium]'
+                /opt/lora-data-maker/.venv/bin/python -m pip install --no-cache-dir -e '/opt/lora-data-maker[tagger,caption-onnx,playwright-linux,chromium]'
                 /opt/lora-data-maker/.venv/bin/python -c "import PIL, requests, playwright; print('Python scraper dependencies OK')"
                 touch /opt/lora-data-maker/.scraper-ready
             """.trimIndent()
@@ -173,6 +177,37 @@ class DebianRuntime(
         } else {
             onOutput("Chromium setup did not pass (exit $browserExit). Non-browser scraper backends remain available.")
         }
+
+        onOutput("Installing OpenCV, libvips, ONNX Runtime, and llama.cpp…")
+        val engineSetup = """
+            set -e
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update
+            apt-get install -y --no-install-recommends python3-opencv python3-numpy libopencv-dev libvips-dev libvips-tools libopenblas0 libgomp1 ca-certificates curl
+            /opt/lora-data-maker/.venv/bin/python -c "import cv2, numpy, onnxruntime; print('OpenCV', cv2.__version__); print('NumPy', numpy.__version__); print('ONNX Runtime', onnxruntime.__version__)"
+            vips --version
+            LLAMA_ARCHIVE=/tmp/llama-b13007-bin-ubuntu-arm64.tar.gz
+            curl -fL --retry 3 --connect-timeout 20 --max-time 900 \
+              https://github.com/ggml-org/llama.cpp/releases/download/b13007/llama-b13007-bin-ubuntu-arm64.tar.gz \
+              -o "$LLAMA_ARCHIVE"
+            echo "6bc06e67255e09cea266148697c9d5f653e03c369d42cc527f6146ac138f44a2  $LLAMA_ARCHIVE" | sha256sum -c -
+            mkdir -p /opt/llama.cpp/b13007
+            tar -xzf "$LLAMA_ARCHIVE" -C /opt/llama.cpp/b13007
+            LLAMA_CLI="$(find /opt/llama.cpp/b13007 -type f -name llama-cli -perm /111 | head -n 1)"
+            LLAMA_SERVER="$(find /opt/llama.cpp/b13007 -type f -name llama-server -perm /111 | head -n 1)"
+            test -n "$LLAMA_CLI"
+            test -n "$LLAMA_SERVER"
+            ln -sf "$LLAMA_CLI" /usr/local/bin/llama-cli
+            ln -sf "$LLAMA_SERVER" /usr/local/bin/llama-server
+            llama-cli --version
+            llama-server --version
+            touch /opt/lora-data-maker/.engines-ready
+            rm -f "$LLAMA_ARCHIVE"
+        """.trimIndent()
+        File(rootfs, "opt/lora-data-maker/.engines-ready").delete()
+        runGuestScript("install-core-engines", engineSetup, trace, onOutput)
+            .requireSuccess("Core engine installation")
+        check(isEngineReady()) { "Core engine readiness marker was not created." }
     }
 
     fun prepareScraperJob(
