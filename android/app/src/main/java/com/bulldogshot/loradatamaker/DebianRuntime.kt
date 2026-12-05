@@ -283,6 +283,62 @@ class DebianRuntime(
         return jobRoot
     }
 
+    fun startDatasetCommand(
+        datasetDirectory: File,
+        datasetName: String,
+        cliArguments: List<String>,
+    ): ProotLauncher.Session {
+        check(isReady()) { "Install the complete Debian and core-engine runtime first." }
+        require(datasetName.isNotBlank()) { "Dataset name is missing." }
+        require(cliArguments.isNotEmpty()) { "Select a pipeline operation." }
+        require(cliArguments.first() in setOf(
+            "validate", "reconcile", "clean", "process", "tag", "clean-tags",
+            "caption", "export", "pack", "build",
+        )) { "Unsupported dataset command." }
+
+        val canonicalRoot = File(context.filesDir, "datasets").canonicalFile
+        val canonicalDataset = datasetDirectory.canonicalFile
+        check(canonicalDataset.parentFile == canonicalRoot && canonicalDataset.isDirectory) {
+            "Dataset path is outside the app-private dataset directory."
+        }
+        ensureNativeLinks()
+
+        val guestRoot = "/mnt/ldm-dataset"
+        val cli = "/opt/lora-data-maker/.venv/bin/lora-data-maker"
+        val init = if (File(canonicalDataset, "config.toml").isFile) {
+            ""
+        } else {
+            "$cli init $guestRoot --name ${shellQuote(datasetName)} --subject ${shellQuote(datasetName)} --trigger ${shellQuote(datasetName)}"
+        }
+        val args = cliArguments.joinToString(" ") { shellQuote(it) }
+        val script = """
+            set -e
+            export PYTHONUNBUFFERED=1
+            export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+            $init
+            exec $cli $args --path $guestRoot
+        """.trimIndent()
+
+        val command = listOf(
+            File(host.prefixDir, "bin/pr-cli").absolutePath,
+            "login", "debian", "--user", "root",
+            "--custom-bind", canonicalDataset.absolutePath + ":" + guestRoot,
+            "--", "/bin/bash", "-lc", script,
+        )
+        val session = launcher.startCustomSession(command, rows = 40, cols = 32767)
+            ?: error("Could not start the dataset pipeline command.")
+        activeCommand = session
+        return session
+    }
+
+    fun releaseCommand(session: ProotLauncher.Session) {
+        session.close()
+        if (activeCommand === session) activeCommand = null
+    }
+
+    private fun shellQuote(value: String): String =
+        "'" + value.replace("'", "'\\''") + "'"
+
     fun startScraperWorker(jobId: String): ProotLauncher.Session {
         require(jobId.matches(Regex("^[a-f0-9]{32}$"))) { "Invalid scraper job identifier." }
         check(isReady()) { "Install the Debian Python scraper runtime first." }
