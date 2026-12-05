@@ -42,6 +42,20 @@ def create_site_browser(
     headless: bool = False,
 ):
     """Create the CDP adapter for the isolated, persistent website profile."""
+    runtime = os.environ.get("LORA_DATA_MAKER_BROWSER_RUNTIME", "").strip().lower()
+    if runtime in {"playwright", "debian"}:
+        from .debian_chromium import DebianChromium
+
+        # The app's Debian guest has no X server; website capture therefore
+        # uses the same persistent profile in headless mode.
+        return DebianChromium(
+            user_data_dir=site_profile_dir(),
+            timeout=min(max(float(timeout), 0.5), 20.0),
+            executable=os.environ.get("CHROME_EXECUTABLE", "").strip() or "/usr/bin/chromium",
+            initial_url="about:blank",
+            headless=True,
+        )
+
     from .existing_chromium import ExistingChromium
 
     return ExistingChromium(
@@ -76,6 +90,12 @@ def validate_page_url(value: str) -> str:
 def open_login_browser(url: str = DEFAULT_SITE_URL, *, timeout: float = 5.0) -> Path:
     """Start/attach to the visible site browser and open a tab without scraping."""
     target_url = validate_page_url(url)
+    runtime = os.environ.get("LORA_DATA_MAKER_BROWSER_RUNTIME", "").strip().lower()
+    if runtime in {"playwright", "debian"}:
+        raise ScraperError(
+            "the embedded Debian Chromium runtime is headless; interactive login browser "
+            "sessions are not available in this Android build"
+        )
     browser = create_site_browser(timeout=timeout, auto_launch=True, headless=False)
     try:
         with browser:
