@@ -282,6 +282,46 @@ class PlaywrightImagesScraper(Scraper):
         headless = self._headless_requested()
         executable = os.environ.get("CHROME_EXECUTABLE", "").strip() or None
 
+        browser_runtime = os.environ.get("LORA_DATA_MAKER_BROWSER_RUNTIME", "").strip().lower()
+        if browser_runtime in {"playwright", "debian"}:
+            from .debian_chromium import DebianChromium
+
+            if self.proxy_url:
+                profile = (
+                    self._data_home()
+                    / "lora-data-maker"
+                    / f"playwright-{self.provider}-wireguard-profile"
+                )
+            elif self.provider == "google":
+                configured = os.environ.get("CHROME_USER_DATA_DIR", "").strip()
+                profile = (
+                    Path(configured).expanduser()
+                    if configured
+                    else self._data_home() / "lora-data-maker" / "google-profile"
+                )
+            else:
+                configured = os.environ.get("CHROME_BING_USER_DATA_DIR", "").strip()
+                profile = (
+                    Path(configured).expanduser()
+                    if configured
+                    else self._data_home() / "lora-data-maker" / "bing-profile"
+                )
+            try:
+                return DebianChromium(
+                    user_data_dir=profile,
+                    timeout=self.timeout,
+                    executable=executable or "/usr/bin/chromium",
+                    initial_url=initial_url or (
+                        self.GOOGLE_IMAGES_URL
+                        if self.provider == "google"
+                        else self.BING_URL
+                    ),
+                    proxy_server=self.proxy_url,
+                    headless=headless,
+                )
+            except ValueError as exc:
+                raise ScraperError(str(exc)) from exc
+
         if self.proxy_url:
             # WireGuard gets a dedicated persistent profile and dynamic CDP port:
             # session cookies survive across runs, while proxy routing stays isolated.
