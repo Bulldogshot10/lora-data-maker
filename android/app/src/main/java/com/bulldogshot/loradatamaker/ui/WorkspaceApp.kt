@@ -172,7 +172,7 @@ fun WorkspaceApp(
             },
             entryProvider = entryProvider {
                 entry<OverviewDestination> {
-                    OverviewScreen(state, viewModel::refresh)
+                    OverviewScreen(state, runtimeStatus, viewModel::refresh)
                 }
                 entry<DatasetsDestination> {
                     DatasetsScreen(
