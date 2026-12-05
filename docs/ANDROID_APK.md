@@ -61,9 +61,9 @@ The **Install All · PRoot + Core Engines** action provisions the full private r
 5. Install Debian Chromium and ChromiumDriver, then run a headless Playwright smoke test.
 6. Install OpenCV, libvips, OpenBLAS, build tools, and the ONNX Runtime dependencies.
 7. Build `llama-cpp-python` for the device, install the ARM64 llama.cpp CLI/server binaries, and run version checks.
-8. Install `wireproxy` for the optional per-scrape WireGuard proxy.
+8. Download the pinned Linux ARM64 `wireproxy` v1.1.2 release binary, verify its SHA-256 checksum, and run its help smoke test for the optional per-scrape WireGuard proxy.
 
-The engine readiness marker is written only after the required installation checks pass. The installer reuses a verified Debian rootfs and installed runtimes on subsequent launches.
+The engine readiness marker is written only after the required installation checks pass. The installer reuses a verified Debian rootfs and installed runtimes on subsequent launches. WireProxy is installed from its upstream ARM64 release archive rather than compiled inside PRoot; this avoids the Go toolchain auto-download/build path.
 
 The installer creates a JSONL trace under app-private storage. Scraper and Settings screens provide **Share installer trace**. The trace records stage names, command summaries, start/end timestamps, duration, exit codes, PTY output, and exception stacks. Environment variables and API keys are not included.
 

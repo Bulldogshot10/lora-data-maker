@@ -634,3 +634,45 @@ Not implemented / deferred
 2. Download the resulting APK artifact and verify the adaptive icon on a launcher.
 3. Install on an arm64 Android handset; test fresh Install All, Full Studio startup, image/GGUF/WireGuard picker uploads, ZIP download, and scraper/pipeline actions.
 4. Update this checkpoint with the exact CI run, artifact checksum, and device-test results.
+
+## Session checkpoint / handoff (2026-12-06, Android core installer SIGSEGV)
+
+### User report and exact evidence
+The user uploaded install trace \`install-20261206-055939-261(1).jsonl\`. Install completed these stages successfully: native runtime preparation, existing Debian rootfs verification, Python backend extraction and import verification, Chromium/ChromiumDriver setup, and Playwright Chromium smoke test. Python dependency installation inside \`install-core-engines\` also completed successfully.
+The exact failure:
+\`\`\`
+go: github.com/windtf/wireproxy@v1.1.2 requires go >= 1.26.0; switching to go1.26.11
+/bin/bash: line 8: 4680 Segmentation fault GOBIN=/usr/local/bin go install github.com/windtf/wireproxy/cmd/wireproxy@v1.1.2
+...
+stage_failure stage=install-core-engines exit_code=139
+Core engine installation failed with exit code 139.
+\`\`\`
+Exit 139 is consistent with SIGSEGV. The trace directly identifies the crashing process as \`go install\` after Go auto-selected/downloaded toolchain 1.26.11. The trace does not establish the deeper Go/PRoot runtime cause; do not invent one.
+
+### Root-cause fix prepared
+- Upstream WireProxy v1.1.2 publishes a prebuilt Linux ARM64 archive, so compiling it under Debian PRoot is unnecessary.
+- Release asset: \`https://github.com/windtf/wireproxy/releases/download/v1.1.2/wireproxy_linux_arm64.tar.gz\`.
+- SHA-256 from the GitHub release asset metadata: \`aa234db9ef0b2774cb04a79f391bd41c2ededd815fc1a1c720cfdc693c70898d\`.
+- \`DebianRuntime.kt\`: remove \`golang-go\` from apt dependencies and replace \`go install\` with a pinned archive download, SHA-256 verification, executable discovery/installation to \`/usr/local/bin/wireproxy\`, and \`wireproxy --help\` smoke test. The installer still treats the WireProxy executable check as required before writing the overall engines-ready marker.
+- \`docs/ANDROID_APK.md\`: document the prebuilt ARM64 release binary and checksum verification.
+
+### Feature status
+**Implemented in source; fresh CI and device validation pending**
+- Core engine bootstrap no longer uses Go auto toolchain switching or compiles WireProxy under PRoot.
+- WireProxy remains pinned at v1.1.2; its optional WireGuard proxy functionality remains available after the smoke test passes.
+- The download is integrity-checked against the release asset SHA-256 before extraction.
+
+**Needs verification**
+- The prebuilt archive download/extraction, execution under the handset's Debian PRoot, and the full core-engine readiness marker still require a new physical-device install retry.
+- No claim is made that the full engine bootstrap now passes on the user's phone solely because the source was changed.
+
+### Validation
+- Parsed the uploaded JSONL install trace and identified the exact last successful action and failing shell command.
+- Confirmed via the upstream GitHub release API that WireProxy v1.1.2 publishes a Linux ARM64 archive with SHA-256 \`aa234db9ef0b2774cb04a79f391bd41c2ededd815fc1a1c720cfdc693c70898d\`.
+- No handset install retry or fresh Android CI run has yet validated this change. Run the Android workflow and inspect its actual steps before reporting build success.
+
+### Next steps
+1. Run the \`android/native-core\` Android Native Core workflow on this change. Require Python/native tests, \`:app:testDebugUnitTest\`, and \`:app:assembleDebug\` to pass.
+2. Download/install the new APK on the user's arm64 handset and retry Install All.
+3. Confirm \`wireproxy --help\`, OpenCV/ONNX/llama.cpp smoke tests, and the \`.engines-ready\` marker all pass. Update this checkpoint with the exact install-trace result.
+4. If installation still fails, use the new trace's last \`pty_output\` and \`stage_failure\` entries; do not conflate this prior Go crash with any later failure.
