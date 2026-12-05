@@ -362,7 +362,7 @@ fun ScraperScreen(
             }
             !ready -> {
                 Button(onClick = onInstallRuntime, modifier = Modifier.fillMaxWidth()) {
-                    Text(if (runtimeStatus.phase == BackendPhase.Failed) "Retry Debian setup" else "Install Debian + scraper")
+                    Text(if (runtimeStatus.phase == BackendPhase.Failed) "Retry full setup" else "Install All · PRoot + Core Engines")
                 }
             }
             else -> {
@@ -509,7 +509,12 @@ fun ScraperScreen(
 }
 
 @Composable
-fun PipelineScreen(state: WorkspaceUiState) {
+fun PipelineScreen(
+    state: WorkspaceUiState,
+    runtimeStatus: BackendStatus,
+    onInstallRuntime: () -> Unit,
+    onCancelOperation: () -> Unit,
+) {
     val capabilities = state.capabilities
     Column(
         modifier = Modifier
@@ -525,36 +530,54 @@ fun PipelineScreen(state: WorkspaceUiState) {
         )
         EnginePanel(
             icon = { Icon(Icons.Outlined.Image, contentDescription = null) },
-            title = "OpenCV",
+            title = "OpenCV · Debian engine",
             subtitle = "Image transforms, detection, and quality filters",
-            status = if (capabilities?.opencvLinked == true) "LINKED" else "NOT BUNDLED",
-            positive = capabilities?.opencvLinked == true,
+            status = if (runtimeStatus.engineReady) "READY" else "NOT INSTALLED",
+            positive = runtimeStatus.engineReady,
         )
         EnginePanel(
             icon = { Icon(Icons.Outlined.Storage, contentDescription = null) },
-            title = "libvips",
+            title = "libvips · Debian engine",
             subtitle = "Memory-efficient high-throughput image processing",
-            status = if (capabilities?.libvipsLinked == true) "LINKED" else "NOT BUNDLED",
-            positive = capabilities?.libvipsLinked == true,
+            status = if (runtimeStatus.engineReady) "READY" else "NOT INSTALLED",
+            positive = runtimeStatus.engineReady,
         )
         EnginePanel(
             icon = { Icon(Icons.Outlined.Memory, contentDescription = null) },
-            title = "ONNX Runtime",
+            title = "ONNX Runtime · Debian engine",
             subtitle = "WD14 / JoyTag model inference",
-            status = if (capabilities?.onnxRuntimeLinked == true) "LINKED" else "NOT BUNDLED",
-            positive = capabilities?.onnxRuntimeLinked == true,
+            status = if (runtimeStatus.engineReady) "READY" else "NOT INSTALLED",
+            positive = runtimeStatus.engineReady,
         )
         EnginePanel(
             icon = { Icon(Icons.Outlined.AutoAwesome, contentDescription = null) },
-            title = "llama.cpp",
-            subtitle = "Local GGUF vision-language captioning",
-            status = if (capabilities?.llamaCppLinked == true) "LINKED" else "NOT BUNDLED",
-            positive = capabilities?.llamaCppLinked == true,
+            title = "llama.cpp · Debian engine",
+            subtitle = "Local GGUF vision-language captioning runtime",
+            status = if (runtimeStatus.engineReady) "READY" else "NOT INSTALLED",
+            positive = runtimeStatus.engineReady,
         )
         InfoPanel(
-            "Runtime integration",
-            "The C++ capability slots and CMake integration points exist. These four libraries are not bundled in this APK yet, so their inference and processing functions remain unavailable.",
+            "PRoot engine environment",
+            if (runtimeStatus.engineReady) {
+                "OpenCV, libvips, ONNX Runtime, and llama.cpp are installed in the private Debian rootfs. Model weights are downloaded separately when a tagger or local VLM preset is first used."
+            } else {
+                "Install All provisions Debian, Python, Chromium, OpenCV, libvips, ONNX Runtime, and llama.cpp inside the app-private PRoot environment."
+            },
         )
+        if (runtimeStatus.phase == BackendPhase.Installing) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text(runtimeStatus.message, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedButton(onClick = onCancelOperation, modifier = Modifier.fillMaxWidth()) {
+                Text("Cancel installation")
+            }
+        } else if (!runtimeStatus.engineReady) {
+            Button(onClick = onInstallRuntime, modifier = Modifier.fillMaxWidth()) {
+                Text(if (runtimeStatus.phase == BackendPhase.Failed) "Retry Install All" else "Install All Core Engines")
+            }
+        }
+        runtimeStatus.logs.takeLast(20).takeIf { it.isNotEmpty() }?.let { lines ->
+            InfoPanel("Engine installer output", lines.joinToString("\\n"))
+        }
     }
 }
 
