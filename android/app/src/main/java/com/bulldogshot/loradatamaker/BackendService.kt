@@ -493,9 +493,12 @@ class BackendService : Service() {
 
     companion object {
         const val ACTION_INSTALL = "com.bulldogshot.loradatamaker.INSTALL"
+        const val ACTION_PIPELINE = "com.bulldogshot.loradatamaker.PIPELINE"
         const val ACTION_SCRAPE = "com.bulldogshot.loradatamaker.SCRAPE"
         const val ACTION_STOP = "com.bulldogshot.loradatamaker.STOP"
         const val EXTRA_DATASET_ID = "com.bulldogshot.loradatamaker.DATASET_ID"
+        const val EXTRA_DATASET_NAME = "com.bulldogshot.loradatamaker.DATASET_NAME"
+        const val EXTRA_CLI_ARGUMENTS = "com.bulldogshot.loradatamaker.CLI_ARGUMENTS"
         const val EXTRA_QUERY = "com.bulldogshot.loradatamaker.QUERY"
         const val EXTRA_BACKEND = "com.bulldogshot.loradatamaker.BACKEND"
         const val EXTRA_COUNT = "com.bulldogshot.loradatamaker.COUNT"
