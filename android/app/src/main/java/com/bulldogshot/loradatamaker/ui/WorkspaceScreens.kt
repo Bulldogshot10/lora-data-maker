@@ -514,6 +514,7 @@ fun PipelineScreen(
     runtimeStatus: BackendStatus,
     onInstallRuntime: () -> Unit,
     onCancelOperation: () -> Unit,
+    onRunPipeline: (String, String, List<String>) -> Unit,
 ) {
     val capabilities = state.capabilities
     Column(
@@ -577,6 +578,99 @@ fun PipelineScreen(
         }
         runtimeStatus.logs.takeLast(20).takeIf { it.isNotEmpty() }?.let { lines ->
             InfoPanel("Engine installer output", lines.joinToString("\\n"))
+        }
+
+        var selectedDatasetId by rememberSaveable { mutableStateOf("") }
+        LaunchedEffect(state.datasets) {
+            if (state.datasets.isNotEmpty() && state.datasets.none { it.id == selectedDatasetId }) {
+                selectedDatasetId = state.datasets.first().id
+            }
+        }
+        val selectedDataset = state.datasets.firstOrNull { it.id == selectedDatasetId }
+        val busy = runtimeStatus.phase in setOf(
+            BackendPhase.Installing, BackendPhase.Starting, BackendPhase.Running,
+            BackendPhase.Scraping, BackendPhase.Stopping,
+        )
+
+        Text("DATASET PIPELINE", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+        if (selectedDataset == null) {
+            InfoPanel("No dataset selected", "Create a dataset or import images in the Datasets tab before running processing stages.")
+        } else {
+            OutlinedButton(
+                onClick = { selectedDatasetId = state.datasets.firstOrNull { it.id != selectedDatasetId }?.id ?: selectedDatasetId },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = state.datasets.size > 1 && !busy,
+            ) {
+                Text("Project: ${selectedDataset.name} · tap to switch")
+            }
+            Button(
+                onClick = {
+                    onRunPipeline(
+                        selectedDataset.id,
+                        selectedDataset.name,
+                        listOf("build", "--from-stage", "validate", "--to-stage", "pack"),
+                    )
+                },
+                enabled = !busy && runtimeStatus.engineReady,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("Prepare Dataset · Validate → ZIP")
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = { onRunPipeline(selectedDataset.id, selectedDataset.name, listOf("validate")) },
+                    enabled = !busy && runtimeStatus.engineReady,
+                    modifier = Modifier.weight(1f),
+                ) { Text("Validate") }
+                OutlinedButton(
+                    onClick = { onRunPipeline(selectedDataset.id, selectedDataset.name, listOf("clean")) },
+                    enabled = !busy && runtimeStatus.engineReady,
+                    modifier = Modifier.weight(1f),
+                ) { Text("Clean / Dedup") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = { onRunPipeline(selectedDataset.id, selectedDataset.name, listOf("process")) },
+                    enabled = !busy && runtimeStatus.engineReady,
+                    modifier = Modifier.weight(1f),
+                ) { Text("Process") }
+                OutlinedButton(
+                    onClick = { onRunPipeline(selectedDataset.id, selectedDataset.name, listOf("tag")) },
+                    enabled = !busy && runtimeStatus.engineReady,
+                    modifier = Modifier.weight(1f),
+                ) { Text("Tag") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = { onRunPipeline(selectedDataset.id, selectedDataset.name, listOf("clean-tags")) },
+                    enabled = !busy && runtimeStatus.engineReady,
+                    modifier = Modifier.weight(1f),
+                ) { Text("Clean Tags") }
+                OutlinedButton(
+                    onClick = { onRunPipeline(selectedDataset.id, selectedDataset.name, listOf("caption")) },
+                    enabled = !busy && runtimeStatus.engineReady,
+                    modifier = Modifier.weight(1f),
+                ) { Text("Caption") }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedButton(
+                    onClick = { onRunPipeline(selectedDataset.id, selectedDataset.name, listOf("export")) },
+                    enabled = !busy && runtimeStatus.engineReady,
+                    modifier = Modifier.weight(1f),
+                ) { Text("Kohya Export") }
+                OutlinedButton(
+                    onClick = { onRunPipeline(selectedDataset.id, selectedDataset.name, listOf("pack")) },
+                    enabled = !busy && runtimeStatus.engineReady,
+                    modifier = Modifier.weight(1f),
+                ) { Text("ZIP Pack") }
+            }
+        }
+        if (runtimeStatus.phase in setOf(BackendPhase.Starting, BackendPhase.Running)) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text(runtimeStatus.message, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            OutlinedButton(onClick = onCancelOperation, modifier = Modifier.fillMaxWidth()) {
+                Text("Cancel pipeline")
+            }
         }
     }
 }
