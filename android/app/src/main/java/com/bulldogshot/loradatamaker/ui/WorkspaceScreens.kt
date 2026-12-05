@@ -1,6 +1,11 @@
 package com.bulldogshot.loradatamaker.ui
 
+import android.app.DownloadManager
 import android.net.Uri
+import android.os.Environment
+import android.webkit.CookieManager
+import android.webkit.URLUtil
+import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -690,6 +695,16 @@ fun FullStudioScreen(
     onStopWebUi: () -> Unit,
 ) {
     var webView by remember { mutableStateOf<WebView?>(null) }
+    var pendingFileCallback by remember {
+        mutableStateOf<ValueCallback<Array<Uri>>?>(null)
+    }
+    val filePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments(),
+    ) { selected ->
+        val callback = pendingFileCallback
+        pendingFileCallback = null
+        callback?.onReceiveValue(selected.takeIf { it.isNotEmpty() }?.toTypedArray())
+    }
     var pageLoaded by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(runtimeStatus.webUiActive) {
@@ -703,6 +718,8 @@ fun FullStudioScreen(
             webView?.stopLoading()
             webView?.destroy()
             webView = null
+            pendingFileCallback?.onReceiveValue(null)
+            pendingFileCallback = null
         }
     }
 
@@ -756,7 +773,44 @@ fun FullStudioScreen(
                         settings.allowContentAccess = false
                         settings.javaScriptCanOpenWindowsAutomatically = false
                         settings.setSupportMultipleWindows(false)
-                        webChromeClient = WebChromeClient()
+                        webChromeClient = object : WebChromeClient() {
+                            override fun onShowFileChooser(
+                                view: WebView,
+                                filePathCallback: ValueCallback<Array<Uri>>,
+                                fileChooserParams: FileChooserParams,
+                            ): Boolean {
+                                pendingFileCallback?.onReceiveValue(null)
+                                pendingFileCallback = filePathCallback
+                                filePicker.launch(arrayOf("*/*"))
+                                return true
+                            }
+                        }
+                        setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+                            runCatching {
+                                val request = DownloadManager.Request(Uri.parse(url))
+                                    .setTitle(URLUtil.guessFileName(url, contentDisposition, mimeType))
+                                    .setDescription("Downloading dataset archive")
+                                    .setNotificationVisibility(
+                                        DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED,
+                                    )
+                                    .setDestinationInExternalPublicDir(
+                                        Environment.DIRECTORY_DOWNLOADS,
+                                        URLUtil.guessFileName(url, contentDisposition, mimeType),
+                                    )
+                                if (!mimeType.isNullOrBlank()) request.setMimeType(mimeType)
+                                if (!userAgent.isNullOrBlank()) request.addRequestHeader("User-Agent", userAgent)
+                                CookieManager.getInstance().getCookie(url)
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?.let { request.addRequestHeader("Cookie", it) }
+                                context.getSystemService(DownloadManager::class.java).enqueue(request)
+                            }.onFailure {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    "Download failed: ${it.message ?: "unknown error"}",
+                                    android.widget.Toast.LENGTH_LONG,
+                                ).show()
+                            }
+                        }
                         webViewClient = object : WebViewClient() {
                             override fun shouldOverrideUrlLoading(
                                 view: WebView,
