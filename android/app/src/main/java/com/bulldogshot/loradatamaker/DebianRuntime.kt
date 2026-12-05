@@ -184,7 +184,7 @@ class DebianRuntime(
             export DEBIAN_FRONTEND=noninteractive
             apt-get update
             apt-get install -y --no-install-recommends python3-opencv python3-numpy libopencv-dev libvips-dev libvips-tools libopenblas0 libgomp1 ca-certificates curl
-            /opt/lora-data-maker/.venv/bin/python -m pip install --no-cache-dir -e '/opt/lora-data-maker[tagger,quality,caption-onnx,playwright-linux,chromium]'
+            /opt/lora-data-maker/.venv/bin/python -m pip install --no-cache-dir -e '/opt/lora-data-maker[web,tagger,quality,caption-onnx,playwright-linux,chromium]'
             /opt/lora-data-maker/.venv/bin/python -c "import cv2, numpy, onnxruntime; print('OpenCV', cv2.__version__); print('NumPy', numpy.__version__); print('ONNX Runtime', onnxruntime.__version__)"
             vips --version
             LLAMA_ARCHIVE=/tmp/llama-b13007-bin-ubuntu-arm64.tar.gz
@@ -338,6 +338,53 @@ class DebianRuntime(
 
     private fun shellQuote(value: String): String =
         "'" + value.replace("'", "'\\''") + "'"
+
+    fun startWebUi(projectsDirectory: File): ProotLauncher.Session {
+        check(isReady()) { "Install PRoot and all core engines before launching Full Studio." }
+        val canonicalRoot = File(context.filesDir, "datasets").canonicalFile
+        val requestedRoot = projectsDirectory.canonicalFile
+        check(requestedRoot == canonicalRoot && requestedRoot.isDirectory) {
+            "Workspace path is outside the app-private dataset directory."
+        }
+        ensureNativeLinks()
+
+        val guestRoot = "/mnt/ldm-workspace"
+        val cli = "/opt/lora-data-maker/.venv/bin/lora-data-maker"
+        val prepareProjects = """
+            /opt/lora-data-maker/.venv/bin/python - <<'PY'
+            from pathlib import Path
+            import subprocess
+            root = Path("$guestRoot")
+            cli = "$cli"
+            for project in root.iterdir():
+                name_file = project / "name.txt"
+                if not project.is_dir() or not name_file.is_file() or (project / "config.toml").is_file():
+                    continue
+                name = name_file.read_text(encoding="utf-8").strip() or project.name
+                subprocess.run(
+                    [cli, "init", str(project), "--name", name, "--subject", name, "--trigger", name],
+                    check=True,
+                )
+            PY
+        """.trimIndent()
+        val script = """
+            set -e
+            export PYTHONUNBUFFERED=1
+            export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+            $prepareProjects
+            exec $cli web --path $guestRoot --host 127.0.0.1 --port 8787
+        """.trimIndent()
+        val command = listOf(
+            File(host.prefixDir, "bin/pr-cli").absolutePath,
+            "login", "debian", "--user", "root",
+            "--custom-bind", canonicalRoot.absolutePath + ":" + guestRoot,
+            "--", "/bin/bash", "-lc", script,
+        )
+        val session = launcher.startCustomSession(command, rows = 40, cols = 32767)
+            ?: error("Could not start the local Full Studio server.")
+        activeCommand = session
+        return session
+    }
 
     fun startScraperWorker(jobId: String): ProotLauncher.Session {
         require(jobId.matches(Regex("^[a-f0-9]{32}$"))) { "Invalid scraper job identifier." }
