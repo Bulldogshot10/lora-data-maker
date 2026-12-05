@@ -30,6 +30,10 @@ import kotlin.coroutines.coroutineContext
 class BackendService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var operation: Job? = null
+    private var webUiJob: Job? = null
+
+    @Volatile
+    private var webUiSession: ProotLauncher.Session? = null
 
     @Volatile
     private var scraperSession: ProotLauncher.Session? = null
@@ -46,8 +50,36 @@ class BackendService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
+            ACTION_WEB_STOP -> {
+                webUiSession?.close()
+                webUiSession = null
+                webUiJob?.cancel()
+                webUiJob = null
+                BackendState.setWebUiActive(false, "Full Studio stopped.")
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf(startId)
+                return START_NOT_STICKY
+            }
+
+            ACTION_WEB_START -> {
+                if (webUiJob?.isActive == true) return START_NOT_STICKY
+                if (!app.runtime.isReady()) {
+                    BackendState.set(BackendPhase.Missing, "Install All before opening Full Studio.")
+                    BackendState.appendLog("Full Studio requires the complete PRoot and core engine setup.")
+                    return START_NOT_STICKY
+                }
+                startAsForeground("Starting local Full Studio…")
+                webUiJob = scope.launch { runFullStudio() }
+            }
+
             ACTION_STOP -> {
                 operation?.cancel()
+                webUiSession?.close()
+                webUiSession = null
+                webUiJob?.cancel()
+                webUiJob = null
+                BackendState.setWebUiActive(false, "Full Studio stopped.")
+
                 scraperSession?.close()
                 scraperSession = null
                 app.runtime.cancelCurrentCommand()
@@ -162,6 +194,62 @@ class BackendService : Service() {
             runCatching { trace.close() }
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
+        }
+    }
+
+    private suspend fun runFullStudio() {
+        var session: ProotLauncher.Session? = null
+        try {
+            BackendState.clearLogs()
+            BackendState.setWebUiActive(true, "Starting the local Full Studio server…")
+            val runningSession = app.runtime.startWebUi(File(filesDir, "datasets"))
+            session = runningSession
+            webUiSession = runningSession
+            BackendState.appendLog("Full Studio is starting at http://127.0.0.1:8787")
+
+            val buffer = ByteArray(16 * 1024)
+            val pending = StringBuilder()
+            while (coroutineContext.isActive && runningSession.exitCode == null) {
+                val read = runningSession.read(buffer)
+                if (read > 0) {
+                    pending.append(String(buffer, 0, read, Charsets.UTF_8))
+                    var newline = pending.indexOf("\n")
+                    while (newline >= 0) {
+                        val line = pending.substring(0, newline).trimEnd('\r')
+                        BackendState.appendLog(line)
+                        if (line.contains("Uvicorn running on") || line.contains("Application startup complete")) {
+                            BackendState.setWebUiActive(true, "Full Studio is ready at http://127.0.0.1:8787")
+                        }
+                        pending.delete(0, newline + 1)
+                        newline = pending.indexOf("\n")
+                    }
+                } else {
+                    delay(80)
+                }
+            }
+            if (pending.isNotEmpty()) BackendState.appendLog(pending.toString())
+            val exitCode = runningSession.exitCode
+            if (coroutineContext.isActive) {
+                BackendState.setWebUiActive(false, "Full Studio server exited with code ${exitCode ?: -1}.")
+                BackendState.set(
+                    if (app.runtime.isReady()) BackendPhase.Ready else BackendPhase.Missing,
+                    "Full Studio server stopped.",
+                    if (exitCode == 0) null else "WebUI exit code: ${exitCode ?: -1}",
+                )
+            }
+        } catch (cancelled: CancellationException) {
+            BackendState.setWebUiActive(false, "Full Studio stopped.")
+            throw cancelled
+        } catch (error: Exception) {
+            BackendState.setWebUiActive(false, "Full Studio failed to start.")
+            BackendState.set(BackendPhase.Failed, "Could not start Full Studio.", error.message)
+            BackendState.appendLog("ERROR: " + error.stackTraceToString())
+        } finally {
+            webUiSession = null
+            session?.let { app.runtime.releaseCommand(it) }
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            if (webUiJob === coroutineContext[Job]) webUiJob = null
+            if (operation?.isActive != true) stopSelf()
         }
     }
 
@@ -493,6 +581,8 @@ class BackendService : Service() {
 
     companion object {
         const val ACTION_INSTALL = "com.bulldogshot.loradatamaker.INSTALL"
+        const val ACTION_WEB_START = "com.bulldogshot.loradatamaker.WEB_START"
+        const val ACTION_WEB_STOP = "com.bulldogshot.loradatamaker.WEB_STOP"
         const val ACTION_PIPELINE = "com.bulldogshot.loradatamaker.PIPELINE"
         const val ACTION_SCRAPE = "com.bulldogshot.loradatamaker.SCRAPE"
         const val ACTION_STOP = "com.bulldogshot.loradatamaker.STOP"
