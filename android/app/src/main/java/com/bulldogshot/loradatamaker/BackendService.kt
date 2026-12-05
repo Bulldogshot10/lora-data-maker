@@ -72,6 +72,18 @@ class BackendService : Service() {
                 operation = scope.launch { installScraperRuntime() }
             }
 
+            ACTION_PIPELINE -> {
+                if (operation?.isActive == true) {
+                    BackendState.appendLog("Another background operation is already running.")
+                    return START_NOT_STICKY
+                }
+                val datasetId = intent.getStringExtra(EXTRA_DATASET_ID).orEmpty()
+                val datasetName = intent.getStringExtra(EXTRA_DATASET_NAME).orEmpty()
+                val cliArguments = intent.getStringArrayListExtra(EXTRA_CLI_ARGUMENTS).orEmpty()
+                startAsForeground("Running dataset pipeline…")
+                operation = scope.launch { runDatasetPipeline(datasetId, datasetName, cliArguments) }
+            }
+
             ACTION_SCRAPE -> {
                 if (operation?.isActive == true) {
                     BackendState.appendLog("Another background operation is already running.")
@@ -148,6 +160,81 @@ class BackendService : Service() {
             BackendState.appendLog("ERROR: " + error.stackTraceToString())
         } finally {
             runCatching { trace.close() }
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
+    }
+
+    private suspend fun runDatasetPipeline(
+        datasetId: String,
+        datasetName: String,
+        cliArguments: List<String>,
+    ) {
+        var session: ProotLauncher.Session? = null
+        try {
+            check(app.runtime.isReady()) { "Install PRoot and all core engines first." }
+            require(datasetId.matches(Regex("^[a-f0-9]{32}$"))) { "Select a valid dataset." }
+            require(datasetName.isNotBlank()) { "Dataset name is missing." }
+            require(cliArguments.isNotEmpty()) { "Select a pipeline operation." }
+
+            BackendState.clearLogs()
+            BackendState.set(BackendPhase.Starting, "Preparing dataset workspace…")
+            val datasetDirectory = File(filesDir, "datasets/$datasetId")
+            val runningSession = app.runtime.startDatasetCommand(
+                datasetDirectory = datasetDirectory,
+                datasetName = datasetName,
+                cliArguments = cliArguments,
+            )
+            session = runningSession
+            scraperSession = runningSession
+            BackendState.set(
+                BackendPhase.Running,
+                "Running: " + cliArguments.joinToString(" "),
+            )
+            BackendState.appendLog("Dataset command started (PID ${runningSession.pid}).")
+
+            val buffer = ByteArray(16 * 1024)
+            val pending = StringBuilder()
+            while (coroutineContext.isActive && runningSession.exitCode == null) {
+                val read = runningSession.read(buffer)
+                if (read > 0) {
+                    pending.append(String(buffer, 0, read, Charsets.UTF_8))
+                    var newline = pending.indexOf("\n")
+                    while (newline >= 0) {
+                        val line = pending.substring(0, newline).trimEnd('\r')
+                        BackendState.appendLog(line)
+                        pending.delete(0, newline + 1)
+                        newline = pending.indexOf("\n")
+                    }
+                } else {
+                    delay(60)
+                }
+            }
+            if (pending.isNotEmpty()) BackendState.appendLog(pending.toString())
+            val exitCode = runningSession.exitCode
+            check(exitCode != null) { "Dataset command stopped without an exit status." }
+            check(exitCode == 0) {
+                "Dataset command exited with code $exitCode. See operation output."
+            }
+
+            BackendState.setRuntimeStatus(
+                app.runtime.isReady(),
+                app.runtime.isBrowserReady(),
+                app.runtime.isEngineReady(),
+            )
+            BackendState.set(BackendPhase.Ready, "Dataset pipeline completed successfully.")
+        } catch (cancelled: CancellationException) {
+            BackendState.set(
+                if (app.runtime.isReady()) BackendPhase.Ready else BackendPhase.Missing,
+                "Dataset operation cancelled.",
+            )
+            throw cancelled
+        } catch (error: Exception) {
+            BackendState.set(BackendPhase.Failed, "Dataset pipeline failed.", error.message)
+            BackendState.appendLog("ERROR: " + error.stackTraceToString())
+        } finally {
+            scraperSession = null
+            session?.let { app.runtime.releaseCommand(it) }
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
