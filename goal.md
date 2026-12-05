@@ -570,3 +570,20 @@ The user explicitly requested a new branch and a full Android APK for this repos
 - Run #23 on commit `0105898d4fea4cdad18a27ea0860ed62b525e5b4` passed the Python compile/core suite, Android unit tests, `:app:assembleDebug`, and artifact upload. The local GGUF VLM bootstrap is compiled into the app as a best-effort first-run step.
 - Static audit found the main WebUI WebView explicitly disabled content-provider URL access even though Android's file picker returns `content://` URIs. The setting is now enabled only on the WebView restricted to the loopback-only local UI; filesystem file access remains disabled. This is required for image/GGUF/WireGuard file uploads through Android's document picker.
 - Rebuild CI after this final WebView upload fix. No physical-device upload or first-boot test is claimed.
+
+
+## Final validation update (2026-12-05, standalone Android APK)
+
+### Final branch and build
+- Source branch: `android/termux-companion`, APK source commit: `490bf15868b8a90c12c93c64514afb421f0fc619`.
+- GitHub Actions run **47510937940** completed successfully: [Android APK build](https://github.com/Bulldogshot10/lora-data-maker/actions/runs/47510937940).
+- Python validation: `python -m compileall -q src tests` passed; `pytest -q -m "not real_caption_runtime"` returned **414 passed, 2 skipped, 1 deselected, 2 warnings**.
+- Android validation: `:app:testDebugUnitTest` passed; `:app:assembleDebug` passed; Gradle reported `BUILD SUCCESSFUL` (65 actionable tasks).
+- Artifact: `lora-data-maker-android-arm64-debug`, GitHub artifact ID `15929102247`, archive SHA-256 `73612dc0ad537be38100480abc96cf711753d167f8deec8ced3aa35661ecbecb`, expires 2026-12-19.
+- Extracted APK: **36,555,735 bytes**, SHA-256 `ccfd304e9305275884b4452595a5f895b8bd817a544f3ed1e5e72148b6085b61`. The ZIP verified successfully; APK signing block v2 is present. The package contains `libpr-cli.so`, `libproot.so`, `libproot-loader.so`, `libptyjni.so`, and the bundled Python backend ZIP.
+- The final APK includes Debian PRoot, the existing Python backend, headless Debian Chromium/Playwright, the authenticated Android WebView cookie-transfer bridge, the userspace Wireproxy bootstrap, and best-effort CPU/OpenBLAS local GGUF VLM bootstrap.
+
+### Remaining verification
+- No physical Android device or emulator run was performed. First-boot Debian installation, app-private storage behavior, document-picker upload, Downloads export, live Google/Bing/website scraping, WireGuard route, ONNX inference, and local GGUF inference still require validation on an arm64 handset.
+- The local `llama-cpp-python` CPU/OpenBLAS compile is deliberately best-effort. If it fails on the handset, the deterministic and Gemini/OpenAI-compatible API caption paths remain usable.
+- The APK is a **debug** build for **arm64-v8a only**; a Play Store/release-signed build and other ABIs are not included.

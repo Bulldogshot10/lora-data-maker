@@ -67,4 +67,11 @@ The Android module and its bundled PRoot runtime retain their respective upstrea
 
 ## Validation status
 
-A successful Gradle build and automated tests are required before publishing an APK. A Linux CI build does not replace installation and runtime testing on a real arm64 Android device. Record first-install size/time, Debian bootstrap completion, browser runtime, ONNX tagger inference, full pipeline export, and download behavior on the target device before calling the release fully validated.
+Latest automated validation is recorded below. A successful Linux build does not replace installation and runtime testing on a real arm64 Android device.
+
+- GitHub Actions run [47510937940](https://github.com/Bulldogshot10/lora-data-maker/actions/runs/47510937940) completed successfully on 2026-12-05.
+- `python -m compileall -q src tests`: passed.
+- `pytest -q -m "not real_caption_runtime"`: 414 passed, 2 skipped, 1 deselected, 2 warnings.
+- `:app:testDebugUnitTest`: passed.
+- `:app:assembleDebug`: passed; the debug APK was uploaded as the `lora-data-maker-android-arm64-debug` artifact.
+- The final APK is arm64-v8a debug only. Physical-device validation remains pending for Debian first boot, document-picker uploads, Downloads export, browser scraping, WireGuard routing, ONNX inference, and local GGUF VLM inference.
