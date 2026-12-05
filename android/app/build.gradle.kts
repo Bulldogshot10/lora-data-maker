@@ -21,7 +21,11 @@ val bundleBackend = tasks.register<Zip>("bundlePythonBackend") {
 
 android {
     namespace = "com.bulldogshot.loradatamaker"
-    compileSdk = 37
+    compileSdk {
+        version = release(37) {
+            minorApiLevel = 1
+        }
+    }
     ndkVersion = "27.2.12479018"
 
     defaultConfig {

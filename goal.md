@@ -547,3 +547,8 @@ The user explicitly requested a new branch and a full Android APK for this repos
 - Workflow run `47508977970` passed Python compile/core tests, Java, Android SDK, Gradle setup, and PRoot submodule verification, then failed during Gradle configuration at `android/app/build.gradle.kts:39`: AGP 9 rejects adding a `Provider<Directory>` directly via Android `SourceSet.assets.srcDir`. The app now passes the resolved generated asset directory as a `File`; the ZIP-producing task remains a `preBuild` dependency.
 - Static UI review also found that `DisposableEffect(webView)` would dispose/destroy the WebView when the factory first assigns it, and BackHandler was keyed to a non-observable `canGoBack()` call. Changed disposal to a stable effect and added Compose state updated by `WebViewClient.onPageFinished`.
 - The Android Gradle build has not passed yet; rerun after these fixes.
+
+### Compose API-level metadata fix (2026-12-05)
+- Workflow run `47509219809` passed Python compile/core tests, SDK setup, PRoot checkout and native library verification, but ` :app:checkDebugAarMetadata` failed because Compose BOM `2026.11.01` resolves Compose 1.13.0 artifacts requiring compile API **37.1**. The app still compiled against API 37.0.
+- Updated the app module to the AGP minor API DSL `compileSdk { version = release(37) { minorApiLevel = 1 } }`; workflow SDK packages now explicitly include `platforms;android-37.1`, NDK 27.2.12479018 and CMake 3.22.1. Target SDK remains 35 and min SDK remains 28.
+- Gradle compilation and APK packaging remain unverified until the next run.
