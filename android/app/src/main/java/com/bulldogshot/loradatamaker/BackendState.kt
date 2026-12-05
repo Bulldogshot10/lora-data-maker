@@ -20,6 +20,7 @@ data class BackendStatus(
     val scrapeTarget: Int = 0,
     val runtimeReady: Boolean = false,
     val browserReady: Boolean = false,
+    val engineReady: Boolean = false,
 )
 
 object BackendState {
@@ -37,8 +38,9 @@ object BackendState {
         mutable.value = if (installed) {
             BackendStatus(
                 phase = BackendPhase.Ready,
-                message = "Debian and the Python scraper runtime are installed.",
+                message = "Debian, scraper, and core engines are installed.",
                 runtimeReady = true,
+                engineReady = true,
             )
         } else {
             BackendStatus(
@@ -48,9 +50,17 @@ object BackendState {
         }
     }
 
-    fun setRuntimeStatus(installed: Boolean, browserInstalled: Boolean) {
+    fun setRuntimeStatus(
+        installed: Boolean,
+        browserInstalled: Boolean,
+        enginesInstalled: Boolean = installed,
+    ) {
         mutable.update {
-            it.copy(runtimeReady = installed, browserReady = browserInstalled)
+            it.copy(
+                runtimeReady = installed,
+                browserReady = browserInstalled,
+                engineReady = enginesInstalled,
+            )
         }
     }
 
