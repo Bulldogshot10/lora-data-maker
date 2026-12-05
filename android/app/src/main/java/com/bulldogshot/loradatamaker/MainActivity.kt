@@ -80,6 +80,16 @@ class MainActivity : ComponentActivity() {
                         }
                         ContextCompat.startForegroundService(this@MainActivity, intent)
                     },
+                    onStartWebUi = {
+                        val intent = Intent(this@MainActivity, BackendService::class.java)
+                            .setAction(BackendService.ACTION_WEB_START)
+                        ContextCompat.startForegroundService(this@MainActivity, intent)
+                    },
+                    onStopWebUi = {
+                        val intent = Intent(this@MainActivity, BackendService::class.java)
+                            .setAction(BackendService.ACTION_WEB_STOP)
+                        startService(intent)
+                    },
                 )
             }
         }
