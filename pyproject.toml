@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "lora-data-maker"
 version = "2.5.1"
-description = "Termux-first dataset preparation toolkit for LoRA image datasets."
+description = "Cross-platform dataset preparation toolkit for LoRA image datasets, including a standalone Android Debian PRoot app."
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 readme = "README.md"
@@ -35,6 +35,9 @@ chromium = [
 ]
 playwright = [
   "playwright-termux==2.0.0",
+]
+playwright-linux = [
+  "playwright==1.65.3",
 ]
 web = [
   "fastapi>=0.116,<1",

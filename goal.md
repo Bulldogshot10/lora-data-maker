@@ -452,3 +452,68 @@ Fix frequent Playwright image failures where originals are rejected for resoluti
 - Workflow run `45331996261`: compile passed; pytest again reported `398 passed, 1 failed, 2 skipped, 1 deselected`.
 - The final assertion failure was case-sensitive: the test expects the stable-trait phrase in lowercase, while the prompt began the line with uppercase `Do`. The prompt now uses a lowercase phrase following a `Stable identity policy:` label.
 - Re-run core smoke after this capitalization alignment.
+
+
+## Session checkpoint / handoff (2026-12-05, standalone Android Debian PRoot APK)
+
+### User scope
+The user explicitly requested a new branch and a full Android APK for this repository, then pivoted from a Termux companion to a standalone Android APK that owns its Debian PRoot environment and does not require Termux. Target repository: `Bulldogshot10/lora-data-maker`. Target branch: `android/termux-companion` (branch name retained after the architecture pivot). The target ABI is arm64-v8a. The existing Python dataset pipeline remains the canonical backend.
+
+### Architecture and changes prepared
+- Added the Android Gradle application and a recursive Git submodule pin to `oonid/pr` commit `4ee28730225dddce0d942f84fbc2ad9431a68241`, using its Android PRoot engine and arm64 native libraries.
+- Added a Kotlin/Compose application shell, app-private Debian prefix/home, native PRoot symlink setup, Debian bootstrap, backend source ZIP extraction, Python virtual environment, FastAPI/WebUI launch, foreground service lifecycle, log state, and cancellation of active PRoot commands.
+- Added a WebView host for the existing WebUI, Android document-picker uploads, and download-to-Downloads integration.
+- Added an Android HTTPS sign-in WebView with explicit cookie-transfer action. Cookies are sent to a local-only FastAPI endpoint authenticated by an app-private random token, then stored in host-scoped app-private files and imported into the Debian Playwright profile.
+- Added a Debian Chromium adapter based on upstream Python Playwright, retaining the existing scraper interface and the project's Google/Bing/site scraper parsing.
+- Added installation steps for Debian Chromium/Chromedriver, optional ONNX tagger/quality dependencies, and the pinned linux/arm64 Wireproxy v1.1.3 binary with SHA-256 verification.
+- Added Python regression tests for Debian Chromium/session-cookie handling and the Android cookie-transfer endpoint; added an Android unit test for backend state.
+- Added Android build documentation and a GitHub Actions workflow that will compile/test Python and build/test the debug APK.
+
+### Feature inventory
+**Implemented in source, not yet validated**
+- Standalone arm64 Android app scaffold and PRoot engine dependency.
+- Private Debian rootfs installation and Python/WebUI setup flow.
+- Existing WebUI hosted inside Android WebView.
+- Android file selection for WebUI uploads and ZIP export download.
+- Headless Debian Chromium adapter for Playwright image search and website capture.
+- Explicit HTTPS WebView cookie transfer to a private Debian browser profile.
+- Optional checksum-pinned Wireproxy install.
+- Android/Python tests and an APK CI workflow definition.
+
+**Partial / not installed by default**
+- Local `llama-cpp-python` GGUF VLM runtime is not built or installed by the APK bootstrap; Gemini and OpenAI-compatible API VLM routes remain in the Python backend.
+- Optional ONNX/OpenCV installation is best-effort and may fail independently on a target Debian arm64/Python combination. The core backend should still remain usable.
+- Authenticated website scraping uses a user-confirmed WebView cookie transfer rather than a full Chromium desktop profile. Sites that block embedded WebViews, require passkeys unavailable in WebView, or bind sessions to device fingerprints may reject it.
+
+**Needs verification**
+- Gradle build and Android unit tests.
+- Python compile and full non-real-runtime test suite on the Android feature branch.
+- GitHub Actions build artifact from this exact branch head.
+- First install on a real arm64 Android device, Debian rootfs/bootstrap, foreground service survival, WebView/file picker/download.
+- Full scrape → validate → clean → process → tag/caption → export → ZIP pipeline.
+- ONNX tagger/quality runtime, Debian Chromium Google/Bing scraping, WebView login-cookie transfer, and Wireproxy routing on device.
+
+**Not implemented**
+- 32-bit ARM and x86 APK variants.
+- Local llama.cpp VLM native build.
+- A full interactive Linux Chromium window. Chromium runs headless; Android's WebView provides the human login UI.
+
+### Important implementation notes
+- PRoot is user-space Linux process/filesystem emulation under the Android app UID, not a hardware VM or a security boundary.
+- The WebUI stays on loopback at `127.0.0.1:8787`; the app does not expose it on the LAN or start Android's global VPN.
+- Android cookie seeds are plaintext in app-private storage with mode 0600 and a local expiry; the bridge requires an app-private token and HTTPS source URLs.
+- First setup requires a network connection and several GB of free storage for Debian packages, Python dependencies, browser runtime, model caches, and datasets.
+- The APK is arm64-v8a only.
+- The PRoot engine's component licenses remain those of the pinned upstream repository; see `NOTICE` and the submodule license map.
+
+### Validation actually performed
+- Inspected the repository instructions, `goal.md`, README, architecture, CLI, Termux install/test docs, source, tests, and CI workflows before implementation.
+- Inspected the pinned PRoot upstream implementation, engine build files, ProotHost/ProotLauncher, native library layout, bootstrap directory creation, and Gradle wrapper.
+- Corrected source issues found by review: backend archive now includes README.md required by project metadata; MainActivity's foreground service calls/imports; SecureRandom import; PRoot bootstrap directory; Android cookie JSON contract; and cancellation between PRoot commands.
+- No Gradle build, pytest run, GitHub Actions run, emulator run, or physical-device run has been executed yet. Do not claim that an APK has successfully built or that runtime features work until CI/device evidence is available.
+
+### Next steps
+1. Complete the branch tree/commit for the Android files, submodule gitlink, backend adapter, tests, docs, and this checkpoint.
+2. Inspect GitHub Actions for the new branch commit. Fix failures from the actual logs, then rerun.
+3. If CI passes, retrieve the exact APK artifact and report its link/size.
+4. Install on a real arm64 Android device and execute the validation matrix above. Update this checkpoint with exact test/build/device results.

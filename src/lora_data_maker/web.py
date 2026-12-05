@@ -9,6 +9,7 @@ import math
 from datetime import date
 import os
 import re
+import secrets
 import threading
 import tempfile
 import time
@@ -2571,6 +2572,7 @@ def create_app(
             or path.startswith((
                 "/api/vlm/upload/", "/api/run/", "/api/images/",
                 "/api/projects/", "/api/jobs/", "/api/wireguard/", "/api/wireguard/",
+                "/api/android/browser-session",
             ))
         )
         if serialized_mutation:
@@ -4463,6 +4465,100 @@ def create_app(
         DatasetProject.create(new_paths)
         select_active_root(target)
         return {"ok": True, "path": target.as_posix(), "name": name}
+
+
+    @app.post("/api/android/browser-session")
+    async def save_android_browser_session(request: Request):
+        expected_token = os.environ.get("LORA_DATA_MAKER_ANDROID_BROWSER_SESSION_TOKEN", "").strip()
+        if not expected_token:
+            raise HTTPException(404, "Android browser-session transfer is disabled")
+        supplied_token = request.headers.get("x-app-session-token", "")
+        if not secrets.compare_digest(supplied_token, expected_token):
+            raise HTTPException(403, "invalid app session token")
+
+        try:
+            payload = await request.json()
+        except Exception as exc:
+            raise HTTPException(400, "invalid browser-session JSON") from exc
+        if not isinstance(payload, dict):
+            raise HTTPException(400, "browser-session payload must be an object")
+
+        page_url = payload.get("url")
+        cookies = payload.get("cookies")
+        if not isinstance(page_url, str) or not isinstance(cookies, list):
+            raise HTTPException(400, "browser-session requires a URL and cookie array")
+        parsed = urlsplit(page_url.strip())
+        if (
+            parsed.scheme != "https"
+            or not parsed.hostname
+            or parsed.username is not None
+            or parsed.password is not None
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise HTTPException(400, "browser-session URL must be a plain HTTPS page URL")
+        if not 1 <= len(cookies) <= 300:
+            raise HTTPException(400, "browser-session must contain between 1 and 300 cookies")
+
+        normalized_cookies: list[dict[str, Any]] = []
+        total_bytes = 0
+        for item in cookies:
+            if not isinstance(item, dict):
+                raise HTTPException(400, "browser-session cookie entries must be objects")
+            name, value = item.get("name"), item.get("value")
+            if (
+                not isinstance(name, str)
+                or not re.fullmatch(r"[!#$%&'*+.^_`|~0-9A-Za-z-]{1,128}", name)
+                or not isinstance(value, str)
+                or len(value) > 16_384
+                or any(char in value for char in "\r\n\x00")
+            ):
+                raise HTTPException(400, "browser-session contains an invalid cookie")
+            total_bytes += len(name.encode("utf-8")) + len(value.encode("utf-8"))
+            if total_bytes > 64 * 1024:
+                raise HTTPException(413, "browser-session cookies exceed the 64 KiB limit")
+            normalized_cookies.append({
+                "name": name,
+                "value": value,
+                "url": page_url.strip(),
+                "secure": True,
+                "httpOnly": False,
+                "expires": time.time() + (30 * 24 * 60 * 60),
+            })
+
+        host_name = parsed.hostname.encode("idna").decode("ascii").lower()
+        if not re.fullmatch(r"[a-z0-9.-]{1,253}", host_name):
+            raise HTTPException(400, "browser-session hostname is invalid")
+
+        session_dir = Path.home() / ".config" / "lora-data-maker" / "android-browser-sessions"
+        if session_dir.is_symlink():
+            raise HTTPException(400, "browser-session storage directory cannot be a symlink")
+        session_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+        try:
+            session_dir.chmod(0o700)
+        except OSError:
+            pass
+        destination = session_dir / f"{host_name}.json"
+        temporary = session_dir / f".{host_name}.{uuid.uuid4().hex}.tmp"
+        document = {
+            "url": page_url.strip(),
+            "captured_at": time.time(),
+            "cookies": normalized_cookies,
+        }
+        try:
+            with temporary.open("w", encoding="utf-8") as handle:
+                json.dump(document, handle, ensure_ascii=False, separators=(",", ":"))
+            os.chmod(temporary, 0o600)
+            os.replace(temporary, destination)
+            os.chmod(destination, 0o600)
+        except OSError as exc:
+            try:
+                temporary.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise HTTPException(500, "could not save the browser session") from exc
+
+        return {"saved": len(normalized_cookies), "host": host_name}
 
     return app
 

@@ -68,13 +68,19 @@ PYTHON PACKAGES
     License: MIT.
     Project: https://github.com/HOLYMFBULL/playwright-termux
 
-11. llama-cpp-python and llama.cpp
+11. Playwright Python
+    Purpose: upstream Playwright runtime for Debian's system Chromium in the
+    standalone Android APK's headless PRoot environment.
+    License: Apache License 2.0.
+    Project: https://github.com/microsoft/playwright-python
+
+12. llama-cpp-python and llama.cpp
     Purpose: optional local GGUF vision-language model inference.
     License: MIT.
     Projects: https://github.com/abetlen/llama-cpp-python
               https://github.com/ggml-org/llama.cpp
 
-12. Hugging Face Transformers and huggingface-hub
+13. Hugging Face Transformers and huggingface-hub
     Purpose: optional model loading and download support for ONNX captioning.
     License: Apache License 2.0.
     Projects: https://github.com/huggingface/transformers
@@ -82,27 +88,27 @@ PYTHON PACKAGES
 
 MODEL ARTIFACTS
 
-13. SmilingWolf/wd-vit-tagger-v3
+14. SmilingWolf/wd-vit-tagger-v3
     Purpose: default WD14-compatible image tagging model.
     License: Apache License 2.0 as published by the model repository.
     Project: https://huggingface.co/SmilingWolf/wd-vit-tagger-v3
 
-14. Smashinfries/wd-swinv2-tagger-v3-onnx-mobile
+15. Smashinfries/wd-swinv2-tagger-v3-onnx-mobile
     Purpose: optional mobile WD14-compatible tagging model.
     License: Apache License 2.0 as published by the model repository.
     Project: https://huggingface.co/Smashinfries/wd-swinv2-tagger-v3-onnx-mobile
 
-15. fancyfeast/joytag
+16. fancyfeast/joytag
     Purpose: optional JoyTag image tagging model.
     License: Apache License 2.0 as published by the model repository.
     Project: https://huggingface.co/fancyfeast/joytag
 
-16. hr16/yolox-onnx / YOLOX-Nano
+17. hr16/yolox-onnx / YOLOX-Nano
     Purpose: optional person-quality detector.
     License: Apache License 2.0 as published by the model repository.
     Project: https://huggingface.co/hr16/yolox-onnx
 
-17. OpenCV Zoo YuNet and PP-OCR text-detection artifacts
+18. OpenCV Zoo YuNet and PP-OCR text-detection artifacts
     Purpose: optional face detection and text quality filtering.
     License: retain the license and attribution terms published with each
     exact model revision and any bundled third-party files.
@@ -135,3 +141,19 @@ NOTICE STATUS
 
 This NOTICE is informational and does not add restrictions to, or modify,
 the Apache License 2.0 terms governing lora-data-maker.
+
+
+ANDROID RUNTIME COMPONENTS
+
+The standalone APK consumes the pinned upstream `oonid/pr` repository as a
+Git submodule. Its Android application modules are MIT-licensed; the bundled
+PRoot and loader components are GPL-2.0-or-later, and its `pr-cli` component
+is GPL-3.0-or-later. The upstream repository includes the corresponding
+license texts and a per-component license map:
+https://github.com/oonid/pr
+
+The APK downloads the userspace `wireproxy` linux/arm64 release for its
+optional per-scrape WireGuard HTTP proxy. The upstream project is licensed
+under ISC; the exact binary is pinned by version and SHA-256 in the Android
+bootstrap:
+https://github.com/windtf/wireproxy

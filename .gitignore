@@ -34,3 +34,9 @@ credentials.json
 google-profile/
 chrome-profile/
 chromium-profile/
+
+
+# Android/Gradle local build outputs
+android/.gradle/
+android/local.properties
+android/**/build/

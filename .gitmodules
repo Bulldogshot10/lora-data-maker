@@ -1,0 +1,3 @@
+[submodule "android/vendor/proot-host"]
+	path = android/vendor/proot-host
+	url = https://github.com/oonid/pr.git

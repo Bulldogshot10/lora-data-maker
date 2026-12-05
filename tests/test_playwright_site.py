@@ -191,7 +191,12 @@ def test_site_scraper_reuses_browser_session_and_captures_cookies(monkeypatch):
         "https://cdn.example.com/a.jpg",
         "https://cdn.example.com/b.webp",
     ]
-    assert calls == [{"timeout": 3.0, "auto_launch": False, "headless": False}]
+    assert calls == [{
+        "timeout": 3.0,
+        "auto_launch": False,
+        "headless": False,
+        "page_url": "https://example.com/gallery",
+    }]
     assert scraper.cookies[0]["name"] == "sessionid"
     assert scraper.cookies[0]["value"] == "secret-cookie-value"
     assert browser.page.closed
