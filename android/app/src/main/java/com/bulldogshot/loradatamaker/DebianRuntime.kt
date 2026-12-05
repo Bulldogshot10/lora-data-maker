@@ -114,16 +114,16 @@ class DebianRuntime(
             archive=/tmp/wireproxy_linux_arm64.tar.gz
             curl -fL --retry 3 --connect-timeout 15 \
               https://github.com/windtf/wireproxy/releases/download/v1.1.3/wireproxy_linux_arm64.tar.gz \
-              -o "$archive"
-            echo "370e00bd2167960d1ecd1c3c1439715bbaa94a0a110a2040468670c9af6021b6  $archive" | sha256sum -c -
+              -o "${'$'}archive"
+            echo "370e00bd2167960d1ecd1c3c1439715bbaa94a0a110a2040468670c9af6021b6  ${'$'}archive" | sha256sum -c -
             mkdir -p /tmp/wireproxy-release
-            tar -xzf "$archive" -C /tmp/wireproxy-release
-            binary="$(find /tmp/wireproxy-release -type f -name wireproxy -print -quit)"
-            test -n "$binary"
-            install -m 0755 "$binary" /usr/local/bin/wireproxy
+            tar -xzf "${'$'}archive" -C /tmp/wireproxy-release
+            binary="${'$'}(find /tmp/wireproxy-release -type f -name wireproxy -print -quit)"
+            test -n "${'$'}binary"
+            install -m 0755 "${'$'}binary" /usr/local/bin/wireproxy
             wireproxy --version
             touch /opt/lora-data-maker/.wireguard-ready
-            rm -rf /tmp/wireproxy-release "$archive"
+            rm -rf /tmp/wireproxy-release "${'$'}archive"
         """.trimIndent()
         val wireguardExit = runGuestScript(wireguardSetup, onOutput)
         if (wireguardExit != 0) {

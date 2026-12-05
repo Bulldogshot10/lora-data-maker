@@ -552,3 +552,10 @@ The user explicitly requested a new branch and a full Android APK for this repos
 - Workflow run `47509219809` passed Python compile/core tests, SDK setup, PRoot checkout and native library verification, but ` :app:checkDebugAarMetadata` failed because Compose BOM `2026.11.01` resolves Compose 1.13.0 artifacts requiring compile API **37.1**. The app still compiled against API 37.0.
 - Updated the app module to the AGP minor API DSL `compileSdk { version = release(37) { minorApiLevel = 1 } }`; workflow SDK packages now explicitly include `platforms;android-37.1`, NDK 27.2.12479018 and CMake 3.22.1. Target SDK remains 35 and min SDK remains 28.
 - Gradle compilation and APK packaging remain unverified until the next run.
+
+
+### Kotlin compile corrections (2026-12-05, run 47509489819)
+- Run #21 passed Python compile/core tests, Java/SDK/Gradle setup, PRoot submodule checkout, and native PRoot library verification, then failed at `:app:compileDebugKotlin`.
+- Compiler diagnostics: shell variables `archive` and `binary` inside the Wireproxy raw string were interpreted as Kotlin interpolation; `EditText.singleLine` is unresolved; `lifecycleScope` was used on plain `android.app.Activity`; and teardown attempted to assign null to the non-null WebViewClient setter in both WebView surfaces.
+- Fixes: escape shell dollar signs via `${'$'}` literals; convert the login screen to `ComponentActivity`; call `setSingleLine(true)`; remove null assignments to WebViewClient during teardown.
+- The next CI run must confirm compilation, unit tests, and APK packaging. No successful APK artifact or on-device runtime test is claimed yet.

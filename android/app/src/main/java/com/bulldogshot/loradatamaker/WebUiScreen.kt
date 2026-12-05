@@ -81,7 +81,6 @@ fun WebUiScreen(onStop: () -> Unit) {
         onDispose {
             webView?.stopLoading()
             webView?.webChromeClient = null
-            webView?.webViewClient = null
             webView?.destroy()
             uploadCallback?.onReceiveValue(null)
             uploadCallback = null

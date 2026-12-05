@@ -1,6 +1,6 @@
 package com.bulldogshot.loradatamaker
 
-import android.app.Activity
+import androidx.activity.ComponentActivity
 import android.net.Uri
 import android.os.Bundle
 import android.text.InputType
@@ -23,7 +23,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 
-class LoginBrowserActivity : Activity() {
+class LoginBrowserActivity : ComponentActivity() {
     private lateinit var address: EditText
     private lateinit var browser: WebView
     private lateinit var status: TextView
@@ -49,7 +49,7 @@ class LoginBrowserActivity : Activity() {
         }
         address = EditText(this).apply {
             hint = "https://example.com/login"
-            singleLine = true
+            setSingleLine(true)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             setText(intent.getStringExtra(EXTRA_URL).orEmpty())
         }
@@ -202,7 +202,6 @@ class LoginBrowserActivity : Activity() {
     override fun onDestroy() {
         browser.stopLoading()
         browser.webChromeClient = null
-        browser.webViewClient = null
         browser.destroy()
         super.onDestroy()
     }
