@@ -288,6 +288,21 @@ class DebianRuntime(
         return jobRoot
     }
 
+    private fun ensureGuestMountPoint(relativePath: String) {
+        require(relativePath.startsWith("mnt/") && !relativePath.contains("..")) {
+            "Invalid PRoot bind mount destination."
+        }
+        val canonicalRoot = rootfs.canonicalFile
+        val mountPoint = File(canonicalRoot, relativePath).canonicalFile
+        check(
+            mountPoint.path.startsWith(canonicalRoot.path + File.separator) &&
+                !Files.isSymbolicLink(mountPoint.toPath()),
+        ) { "PRoot bind mount destination is unsafe." }
+        check(mountPoint.isDirectory || mountPoint.mkdirs()) {
+            "Could not create PRoot bind mount destination: " + mountPoint.absolutePath
+        }
+    }
+
     fun startDatasetCommand(
         datasetDirectory: File,
         datasetName: String,
@@ -307,6 +322,7 @@ class DebianRuntime(
             "Dataset path is outside the app-private dataset directory."
         }
         ensureNativeLinks()
+        ensureGuestMountPoint("mnt/ldm-dataset")
 
         val guestRoot = "/mnt/ldm-dataset"
         val cli = "/opt/lora-data-maker/.venv/bin/lora-data-maker"
@@ -352,6 +368,7 @@ class DebianRuntime(
             "Workspace path is outside the app-private dataset directory."
         }
         ensureNativeLinks()
+        ensureGuestMountPoint("mnt/ldm-workspace")
 
         val guestRoot = "/mnt/ldm-workspace"
         val cli = "/opt/lora-data-maker/.venv/bin/lora-data-maker"
