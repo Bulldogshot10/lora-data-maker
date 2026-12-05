@@ -41,7 +41,7 @@ class LoraDataMakerApplication : Application(), ProotHost {
     override fun onCreate() {
         super.onCreate()
         BackendState.initialize(runtime.isReady())
-        BackendState.setRuntimeStatus(runtime.isReady(), runtime.isBrowserReady())
+        BackendState.setRuntimeStatus(runtime.isReady(), runtime.isBrowserReady(), runtime.isEngineReady())
         InstallTrace.latestFile(this)?.absolutePath?.let(BackendState::setTraceFile)
     }
 }
