@@ -1,6 +1,10 @@
 package com.bulldogshot.loradatamaker.ui
 
 import android.net.Uri
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -48,11 +52,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -61,6 +68,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.bulldogshot.loradatamaker.BackendPhase
 import com.bulldogshot.loradatamaker.BackendStatus
 import com.bulldogshot.loradatamaker.WorkspaceUiState
@@ -671,6 +679,111 @@ fun PipelineScreen(
             OutlinedButton(onClick = onCancelOperation, modifier = Modifier.fillMaxWidth()) {
                 Text("Cancel pipeline")
             }
+        }
+    }
+}
+
+@Composable
+fun FullStudioScreen(
+    runtimeStatus: BackendStatus,
+    onStartWebUi: () -> Unit,
+    onStopWebUi: () -> Unit,
+) {
+    var webView by remember { mutableStateOf<WebView?>(null) }
+    var pageLoaded by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(runtimeStatus.webUiActive) {
+        if (runtimeStatus.webUiActive) {
+            delay(1800)
+            webView?.reload()
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            webView?.stopLoading()
+            webView?.destroy()
+            webView = null
+        }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        PageTitle(
+            "FULL STUDIO",
+            "Complete dataset workspace",
+            "The main-branch WebUI runs locally inside the app through the private Debian PRoot environment.",
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            if (!runtimeStatus.webUiActive) {
+                Button(
+                    onClick = onStartWebUi,
+                    enabled = runtimeStatus.runtimeReady,
+                    modifier = Modifier.weight(1f),
+                ) { Text("Launch Full Studio") }
+            } else {
+                OutlinedButton(
+                    onClick = { webView?.reload(); pageLoaded = false },
+                    modifier = Modifier.weight(1f),
+                ) { Text("Reload") }
+                OutlinedButton(
+                    onClick = onStopWebUi,
+                    modifier = Modifier.weight(1f),
+                ) { Text("Stop Studio") }
+            }
+        }
+
+        if (!runtimeStatus.runtimeReady) {
+            InfoPanel(
+                "Runtime not installed",
+                "Open Pipeline and tap Install All to provision PRoot, Debian, Python, Chromium, OpenCV, libvips, ONNX Runtime, and llama.cpp.",
+            )
+        } else if (runtimeStatus.webUiActive) {
+            Text(
+                if (pageLoaded) "LOCAL SERVER · CONNECTED" else "LOCAL SERVER · CONNECTING",
+                color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+            )
+            AndroidView(
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                factory = { context ->
+                    WebView(context).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        settings.allowFileAccess = false
+                        settings.allowContentAccess = false
+                        settings.javaScriptCanOpenWindowsAutomatically = false
+                        settings.setSupportMultipleWindows(false)
+                        webChromeClient = WebChromeClient()
+                        webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(
+                                view: WebView,
+                                request: WebResourceRequest,
+                            ): Boolean {
+                                val host = request.url.host
+                                return host != "127.0.0.1" && host != "localhost"
+                            }
+
+                            override fun onPageFinished(view: WebView, url: String) {
+                                pageLoaded = url.startsWith("http://127.0.0.1:8787")
+                            }
+                        }
+                        webView = this
+                        loadUrl("http://127.0.0.1:8787")
+                    }
+                },
+                update = { view ->
+                    if (view.url.isNullOrBlank()) view.loadUrl("http://127.0.0.1:8787")
+                },
+            )
+        } else {
+            InfoPanel(
+                "Full Studio is stopped",
+                "Launch the local WebUI to access project management, full scraper settings, date filters, SafeSearch, WireGuard, tagger presets, local/API caption providers, quality controls, gallery curation, Kohya export, and ZIP downloads.",
+            )
+            runtimeStatus.error?.let { InfoPanel("Runtime error", it) }
         }
     }
 }
