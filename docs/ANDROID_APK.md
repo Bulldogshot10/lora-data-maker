@@ -41,12 +41,12 @@ The Android build requires JDK 21, Android SDK platform 37, NDK 27.2.12479018, a
 ## First launch
 
 1. Install and open the APK.
-2. Tap **Install Debian + backend**. The app downloads a Debian root filesystem and packages, installs the Python environment, then attempts the optional ONNX, Chromium, and WireGuard runtimes.
+2. Tap **Install Debian + backend**. The app downloads a Debian root filesystem and packages, installs the Python environment, then attempts the optional ONNX, Chromium, WireGuard, and local GGUF VLM runtimes.
 3. When setup completes, the local WebUI starts automatically.
 4. Use the existing WebUI to create datasets, upload images, scrape, validate, clean, process, tag, caption, export, and download ZIP archives.
 5. The app's **Stop** action shuts down the backend service. Dataset files and installed packages remain in app-private storage.
 
-First setup requires an internet connection and several gigabytes of free space for Debian, Python/ONNX dependencies, Chromium, model caches, and datasets. Actual use depends on available storage and memory.
+First setup requires an internet connection and several gigabytes of free space for Debian, Python/ONNX dependencies, Chromium, WireGuard, the CPU/OpenBLAS llama-cpp-python build, model caches, and datasets. The local GGUF runtime is attempted as a best-effort native build with two parallel CMake jobs; if that build fails, the rest of the app remains usable and Gemini/OpenAI-compatible API captioning stays available.
 
 ## Android-specific behavior
 
@@ -56,7 +56,7 @@ First setup requires an internet connection and several gigabytes of free space 
 - The WebUI and browser listeners stay inside the app process or on loopback. The backend is not exposed on the LAN. Cookies transferred from Android WebView are stored as plaintext in app-private storage with owner-only file permissions and a 30-day local expiry; the transfer occurs only after the user presses **Use session**.
 - Google/Bing image scraping and `playwright-site` use headless Debian Chromium. The APK includes a native Android sign-in WebView: sign in to an HTTPS page, tap **Use session**, and the app transfers the selected host's cookies to a private seed file that the Debian browser imports before capture. Cookie transfer is explicit and authenticated with an app-private token. This is not a full Chromium desktop session; sites that block embedded WebViews, require browser-bound passkeys, or bind sessions to device fingerprints may still reject it.
 - The app doesn't start Android's global VPN. WireGuard remains the project's per-scrape userspace HTTP proxy for the supported Playwright Google/Bing path.
-- Gemini and OpenAI-compatible VLM providers remain available through the existing API-key settings. The optional `llama-cpp-python` local VLM runtime is not installed by default because it requires a separate native CPU build and substantial extra storage.
+- Gemini and OpenAI-compatible VLM providers remain available through the existing API-key settings. The app attempts a CPU/OpenBLAS build of `llama-cpp-python` during first setup. This native build is best-effort; if it fails, API VLM captions and all non-local-VLM features remain available.
 - Optional model runtimes can fail independently. Core dataset creation, upload, processing, deterministic captioning, export, and packaging do not depend on the optional browser, ONNX, or local VLM stacks.
 
 ## Security and data

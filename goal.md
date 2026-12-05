@@ -559,3 +559,9 @@ The user explicitly requested a new branch and a full Android APK for this repos
 - Compiler diagnostics: shell variables `archive` and `binary` inside the Wireproxy raw string were interpreted as Kotlin interpolation; `EditText.singleLine` is unresolved; `lifecycleScope` was used on plain `android.app.Activity`; and teardown attempted to assign null to the non-null WebViewClient setter in both WebView surfaces.
 - Fixes: escape shell dollar signs via `${'$'}` literals; convert the login screen to `ComponentActivity`; call `setSingleLine(true)`; remove null assignments to WebViewClient during teardown.
 - The next CI run must confirm compilation, unit tests, and APK packaging. No successful APK artifact or on-device runtime test is claimed yet.
+
+
+### Local GGUF VLM bootstrap parity (2026-12-05)
+- Added a best-effort first-run install for the existing `caption-vlm` extra inside Debian: `build-essential`, `cmake`, `pkg-config`, `python3-dev`, `libopenblas-dev`, then `llama-cpp-python` with `GGML_BLAS=ON`, `GGML_BLAS_VENDOR=OpenBLAS`, and two parallel CMake jobs.
+- The step logs a non-fatal message if compilation fails; deterministic captions, Gemini/OpenAI-compatible API captions, and the core dataset pipeline remain available. This does not prove local GGUF inference on device; a first-run ARM64 validation using an actual GGUF/mmproj pair is still needed.
+- CI compile/test and APK build are being rerun after this bootstrap change.

@@ -129,6 +129,23 @@ class DebianRuntime(
         if (wireguardExit != 0) {
             onOutput("WireGuard proxy installation did not complete (exit $wireguardExit). Other dataset features remain available.")
         }
+
+        onOutput("Installing the optional local GGUF VLM runtime (CPU/OpenBLAS)…")
+        val vlmSetup = """
+            set -e
+            export DEBIAN_FRONTEND=noninteractive
+            apt-get update
+            apt-get install -y --no-install-recommends build-essential cmake pkg-config python3-dev libopenblas-dev
+            export CMAKE_ARGS="-DGGML_BLAS=ON -DGGML_BLAS_VENDOR=OpenBLAS"
+            export CMAKE_BUILD_PARALLEL_LEVEL=2
+            /opt/lora-data-maker/.venv/bin/python -m pip install --no-cache-dir -e '/opt/lora-data-maker[caption-vlm]'
+            /opt/lora-data-maker/.venv/bin/python -c "import llama_cpp; print('llama-cpp-python', llama_cpp.__version__)"
+            touch /opt/lora-data-maker/.llama-ready
+        """.trimIndent()
+        val vlmExit = runGuestScript(vlmSetup, onOutput)
+        if (vlmExit != 0) {
+            onOutput("Optional local GGUF VLM setup did not complete (exit $vlmExit). Gemini/OpenAI-compatible API captions and the remaining dataset features remain available.")
+        }
     }
 
     fun startBackend(browserSessionToken: String): ProotLauncher.Session {
