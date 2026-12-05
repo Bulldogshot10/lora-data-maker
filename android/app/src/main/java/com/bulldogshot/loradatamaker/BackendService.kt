@@ -488,8 +488,11 @@ class BackendService : Service() {
         } finally {
             session?.close()
             scraperSession = null
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            if (operation === coroutineContext[Job]) operation = null
+            if (webUiJob?.isActive != true) {
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
         }
     }
 
