@@ -184,6 +184,7 @@ class DebianRuntime(
             export DEBIAN_FRONTEND=noninteractive
             apt-get update
             apt-get install -y --no-install-recommends python3-opencv python3-numpy libopencv-dev libvips-dev libvips-tools libopenblas0 libgomp1 ca-certificates curl
+            /opt/lora-data-maker/.venv/bin/python -m pip install --no-cache-dir -e '/opt/lora-data-maker[tagger,quality,caption-onnx,playwright-linux,chromium]'
             /opt/lora-data-maker/.venv/bin/python -c "import cv2, numpy, onnxruntime; print('OpenCV', cv2.__version__); print('NumPy', numpy.__version__); print('ONNX Runtime', onnxruntime.__version__)"
             vips --version
             LLAMA_ARCHIVE=/tmp/llama-b13007-bin-ubuntu-arm64.tar.gz
@@ -204,10 +205,15 @@ class DebianRuntime(
             touch /opt/lora-data-maker/.engines-ready
             rm -f "$LLAMA_ARCHIVE"
         """.trimIndent()
-        File(rootfs, "opt/lora-data-maker/.engines-ready").delete()
-        runGuestScript("install-core-engines", engineSetup, trace, onOutput)
-            .requireSuccess("Core engine installation")
-        check(isEngineReady()) { "Core engine readiness marker was not created." }
+        if (isEngineReady()) {
+            trace.record("stage_reused", "install-core-engines", mapOf("reason" to "engine readiness marker exists"))
+            onOutput("Reusing the installed OpenCV, libvips, ONNX Runtime, and llama.cpp engines…")
+        } else {
+            File(rootfs, "opt/lora-data-maker/.engines-ready").delete()
+            runGuestScript("install-core-engines", engineSetup, trace, onOutput)
+                .requireSuccess("Core engine installation")
+            check(isEngineReady()) { "Core engine readiness marker was not created." }
+        }
     }
 
     fun prepareScraperJob(
