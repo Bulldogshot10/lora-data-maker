@@ -537,3 +537,8 @@ The user explicitly requested a new branch and a full Android APK for this repos
 - Gradle build and Android unit tests were skipped because the Python test step failed. No APK artifact or device test exists yet.
 
 - Follow-up run `47508641516`: compile passed; pytest reported **413 passed, 1 failed, 2 skipped, 1 deselected**. The remaining failure was `test_android_cookie_seed_path_is_scoped_to_https_hostname`: the path helper accepted a URL containing embedded username/password. The helper now rejects URL credentials, matching the input policy on the Android login screen and the website scraper.
+
+
+### Android SDK workflow correction (2026-12-05)
+- Workflow run `47508743476` on `a547e8d5e22865b2722df006ab5d51807aa7b3d1`: Python compile and core test step passed; Java setup passed; Android SDK setup failed in `android-actions/setup-android@v3` while running `sdkmanager tools`, with the exact error `Warning: Failed to find package 'tools'`.
+- The SDK action is updated to v4 and explicitly requests `platform-tools`, avoiding the removed legacy `tools` SDK package. Gradle build and Android tests have not yet run.
