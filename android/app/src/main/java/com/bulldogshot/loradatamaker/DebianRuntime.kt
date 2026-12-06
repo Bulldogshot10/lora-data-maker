@@ -6,8 +6,12 @@ import id.or.oo.pr.engine.ProotLauncher
 import java.io.File
 import java.io.FileOutputStream
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.util.UUID
 import java.util.zip.ZipInputStream
+
+internal fun pathEntryExistsWithoutFollowingLinks(file: File): Boolean =
+    Files.exists(file.toPath(), LinkOption.NOFOLLOW_LINKS)
 
 class DebianRuntime(
     private val context: Context,
@@ -34,15 +38,35 @@ class DebianRuntime(
     fun isEngineReady(): Boolean =
         File(rootfs, "opt/lora-data-maker/.engines-ready").isFile
 
-    fun isReady(): Boolean =
-        File(rootfs, "opt/lora-data-maker/.scraper-ready").isFile &&
-            File(rootfs, "opt/lora-data-maker/.venv/bin/python").isFile &&
-            isEngineReady()
+    /**
+     * Check entries inside the Debian rootfs without following an absolute guest symlink
+     * on the Android host. A Debian venv's bin/python commonly points to /usr/bin/python3
+     * inside Debian; following that symlink from Android would incorrectly resolve it
+     * against the Android filesystem instead of the PRoot rootfs.
+     */
+    fun isReady(): Boolean {
+        val currentRootfs = rootfs
+        val appRoot = File(currentRootfs, "opt/lora-data-maker")
+        return File(appRoot, ".scraper-ready").isFile &&
+            pathEntryExistsWithoutFollowingLinks(File(appRoot, ".venv/bin/python")) &&
+            File(appRoot, ".engines-ready").isFile
+    }
 
-    fun isBrowserReady(): Boolean =
-        File(rootfs, "opt/lora-data-maker/.browser-ready").isFile &&
-            File(rootfs, "usr/bin/chromium").isFile &&
-            File(rootfs, "usr/bin/chromedriver").isFile
+    fun readinessSummary(): String {
+        val currentRootfs = rootfs
+        val appRoot = File(currentRootfs, "opt/lora-data-maker")
+        return "rootfs=" + currentRootfs.absolutePath +
+            ", scraperMarker=" + File(appRoot, ".scraper-ready").isFile +
+            ", pythonPathEntry=" + pathEntryExistsWithoutFollowingLinks(File(appRoot, ".venv/bin/python")) +
+            ", engineMarker=" + File(appRoot, ".engines-ready").isFile
+    }
+
+    fun isBrowserReady(): Boolean {
+        val currentRootfs = rootfs
+        return File(currentRootfs, "opt/lora-data-maker/.browser-ready").isFile &&
+            pathEntryExistsWithoutFollowingLinks(File(currentRootfs, "usr/bin/chromium")) &&
+            pathEntryExistsWithoutFollowingLinks(File(currentRootfs, "usr/bin/chromedriver"))
+    }
 
     fun ensureNativeLinks() {
         val bin = File(host.prefixDir, "bin")
@@ -239,6 +263,32 @@ class DebianRuntime(
             runGuestScript("install-core-engines", engineSetup, trace, onOutput)
                 .requireSuccess("Core engine installation")
             check(isEngineReady()) { "Core engine readiness marker was not created." }
+        }
+
+        // Verify from inside Debian, where absolute Python symlinks resolve in the
+        // correct root filesystem rather than Android's host filesystem.
+        val readinessVerification = """
+            set -eu
+            test -f /opt/lora-data-maker/.scraper-ready
+            test -x /opt/lora-data-maker/.venv/bin/python
+            test -f /opt/lora-data-maker/.engines-ready
+            /opt/lora-data-maker/.venv/bin/python -c "import PIL, requests, playwright, cv2, numpy, onnxruntime, llama_cpp"
+            wireproxy --help >/dev/null
+            vips --version >/dev/null
+            llama-cli --version >/dev/null
+            llama-server --version >/dev/null
+            echo "Debian runtime readiness verification passed."
+        """.trimIndent()
+        runGuestScript(
+            "verify-installed-runtime",
+            readinessVerification,
+            trace,
+            onOutput,
+        ).requireSuccess("Installed runtime readiness verification")
+
+        check(isReady()) {
+            "Debian checks passed, but Android could not index runtime readiness entries: " +
+                readinessSummary()
         }
     }
 

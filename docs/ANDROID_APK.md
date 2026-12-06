@@ -67,6 +67,8 @@ The engine readiness marker is written only after the required installation chec
 
 The installer creates a JSONL trace under app-private storage. Scraper and Settings screens provide **Share installer trace**. The trace records stage names, command summaries, start/end timestamps, duration, exit codes, PTY output, and exception stacks. Environment variables and API keys are not included.
 
+Android checks virtual-environment executables as rootfs entries without following guest absolute symlinks on the Android host. The final installer stage then verifies the Python executable, import set, readiness markers, WireProxy, libvips, and llama.cpp from inside Debian/PRoot before reporting success.
+
 ### Debian alias fix
 
 The previous command `pr-cli install debian --override-alias debian` failed because the alias was already registered. The runtime now calls `pr-cli install debian` and reuses an existing Debian rootfs.

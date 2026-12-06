@@ -155,7 +155,8 @@ class BackendService : Service() {
             app.runtime.install(trace, BackendState::appendLog)
             coroutineContext.ensureActive()
             check(app.runtime.isReady()) {
-                "Python scraper environment did not create its readiness marker."
+                "Runtime readiness check failed after Debian verification: " +
+                    app.runtime.readinessSummary()
             }
 
             BackendState.setRuntimeStatus(true, app.runtime.isBrowserReady(), app.runtime.isEngineReady())

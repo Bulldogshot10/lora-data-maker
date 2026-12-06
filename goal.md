@@ -702,3 +702,32 @@ The failure was introduced by the previous patch: shell variables inside Kotlin'
 2. Verify Python/native tests and Android unit tests/APK assembly pass.
 3. Download the ARM64 debug APK artifact and verify checksum/package.
 4. Retry Install All on-device and confirm WireProxy, OpenCV, ONNX Runtime, llama.cpp and \`.engines-ready\`.
+
+
+## Session checkpoint / handoff (2026-12-06, Android Debian readiness-marker false negative)
+
+### Evidence from the user's latest install trace
+- Debian rootfs installation and verification completed successfully.
+- \`install-python-scraper\` completed with exit code 0; its output explicitly ends with \`Python scraper dependencies OK\`. Its script writes \`/opt/lora-data-maker/.scraper-ready\` after that import check.
+- Chromium/Playwright installation completed with exit code 0; output explicitly includes \`Playwright Chromium smoke test passed\`.
+- \`install-core-engines\` completed with exit code 0. WireProxy archive checksum passed, and OpenCV, NumPy, ONNX Runtime, llama-cpp-python, libvips, llama-cli, and llama-server version checks all passed.
+- The exception stack points to \`BackendService.installScraperRuntime(BackendService.kt:157)\`, the final \`app.runtime.isReady()\` check, not to any failed installation stage.
+- \`DebianRuntime.isReady()\` used Android-host \`File.isFile()\` on \`/opt/lora-data-maker/.venv/bin/python\`. Python venv executables on Debian are commonly symlinks to absolute guest paths such as \`/usr/bin/python3\`; resolving that absolute link from Android's host filesystem incorrectly tests \`/usr/bin/python3\` on Android instead of inside the Debian rootfs. The install trace has already proven the interpreter works inside Debian.
+
+### Fix in this update
+- Added \`pathEntryExistsWithoutFollowingLinks\`, based on \`Files.exists(path, LinkOption.NOFOLLOW_LINKS)\`, so Android checks for the guest symlink entry without resolving its target against the Android filesystem.
+- Updated \`isReady()\` and \`isBrowserReady()\` to use that rootfs-entry check for executable paths while continuing to require regular readiness marker files.
+- Added a final \`verify-installed-runtime\` stage that checks markers, executes Python imports, and smoke-tests WireProxy, libvips, and llama.cpp from inside Debian/PRoot.
+- Changed the final service error to report each readiness predicate and selected rootfs path rather than mislabeling every failure as a missing Python marker.
+- Added JVM tests for guest symlink entry handling and regular readiness marker handling.
+- Documented the host-vs-guest symlink distinction and final verification stage.
+
+### Validation
+- The full user-provided JSONL trace was parsed (4,117 events); all install stage results and the exception stack were inspected.
+- This is a source-level diagnosis supported by the trace and the exact failing predicate. The symlink target itself cannot be inspected on the user's phone from the trace file alone.
+- JVM tests, Gradle compilation, APK assembly, and on-device Install All retry must pass before declaring the issue resolved. No passing result is claimed yet.
+
+### Next steps
+1. Run the Android Native Core workflow on this commit and inspect Python/native tests, \`:app:testDebugUnitTest\`, and \`:app:assembleDebug\`.
+2. Confirm the new \`verify-installed-runtime\` stage appears in the next device trace and ends in \`stage_success\`.
+3. Confirm installer reaches \`installer_ready\` and writes \`.engines-ready\`; then test Full Studio and one scraper launch.
