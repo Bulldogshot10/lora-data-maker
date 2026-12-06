@@ -781,3 +781,27 @@ The failure was introduced by the previous patch: shell variables inside Kotlin'
 3. Before asking the user to install any new artifact, settle a stable signing/migration plan. Never recommend uninstalling the currently installed app.
 4. Ask the user to retry only when the new signed APK can be installed without losing app data, or provide a tested data-export/import migration plan.
 5. Add any additional findings from new CI logs or handset trace to this checkpoint.
+
+
+## Session checkpoint / handoff (2026-12-06, wait for scraper PTY reap before deleting staging)
+
+### Additional lifecycle race found during full audit
+- The bundled PRoot submodule's \`ProotLauncher.Session.close()\` closes the PTY master and returns; a separate daemon reaper thread calls \`waitPidBlocking(pid)\` and updates \`exitCode\` asynchronously.
+- The app's initial audit patch moved scraper staging cleanup to \`finally\`, but it closed the session and immediately deleted the staging directory. On cancellation/error that could race the still-exiting worker and delete files while it was finishing a write.
+- This finding is based on direct inspection of the pinned PRoot submodule source at commit \`4ee28730225dddce0d942f84fbc2ad9431a68241\`.
+
+### Fix in this update
+- Added \`closeSessionAndAwaitExit\` in \`BackendService\`, running under \`NonCancellable\` so cancellation cannot interrupt child-exit waiting.
+- It closes the PTY, then waits up to 10 seconds for the session reaper to set \`exitCode\`.
+- Scraper staging is deleted only after the child has exited/reaped. If the timeout expires, the staging directory is preserved and a warning is logged, avoiding deletion while a worker may still write.
+- Updated Android documentation and this checkpoint.
+
+### Validation
+- This is source-level lifecycle hardening. No physical cancellation stress test has been run on a handset yet.
+- Fresh CI must pass Kotlin compilation, unit tests, native build, and APK assembly before claiming build validation. A physical cancel-during-download test remains required.
+
+### Next steps
+1. Inspect the current run #45 CI for commit \`af0cb18\`.
+2. Inspect the new CI run triggered by this commit, including APK signer report and artifact.
+3. Perform a device test that cancels an active scraper; verify PTY exit/reap is observed before staging deletion.
+4. Preserve the existing installed APK/data until a signing-compatible update or backup/migration path exists.

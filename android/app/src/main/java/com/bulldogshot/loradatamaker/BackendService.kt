@@ -14,11 +14,14 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.ensureActive
 import org.json.JSONObject
 import java.io.File
@@ -491,21 +494,38 @@ class BackendService : Service() {
             )
             BackendState.appendLog("ERROR: " + error.stackTraceToString())
         } finally {
-            runCatching { session?.close() }
-                .onFailure {
-                    BackendState.appendLog("WARNING: scraper process cleanup failed: " + it.message)
-                }
+            val workerStopped = session?.let { closeSessionAndAwaitExit(it) } ?: true
             scraperSession = null
-            runCatching { app.runtime.cleanupScraperJob(jobId) }
-                .onFailure {
-                    BackendState.appendLog("WARNING: scraper staging cleanup failed: " + it.message)
-                }
+            if (workerStopped) {
+                runCatching { app.runtime.cleanupScraperJob(jobId) }
+                    .onFailure {
+                        BackendState.appendLog("WARNING: scraper staging cleanup failed: " + it.message)
+                    }
+            } else {
+                BackendState.appendLog(
+                    "WARNING: scraper worker did not exit after PTY close; staging was preserved to avoid deleting files while the worker may still be writing.",
+                )
+            }
             if (operation === coroutineContext[Job]) operation = null
             if (webUiJob?.isActive != true) {
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
             }
         }
+    }
+
+    private suspend fun closeSessionAndAwaitExit(
+        session: ProotLauncher.Session,
+        timeoutMillis: Long = 10_000L,
+    ): Boolean = withContext(NonCancellable) {
+        runCatching { session.close() }
+            .onFailure {
+                BackendState.appendLog("WARNING: scraper PTY close failed: " + it.message)
+            }
+        withTimeoutOrNull(timeoutMillis) {
+            while (session.exitCode == null) delay(50)
+            true
+        } ?: false
     }
 
     private fun processWorkerEvent(line: String) {

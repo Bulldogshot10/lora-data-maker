@@ -67,7 +67,7 @@ The engine readiness marker is written only after the required installation chec
 
 The installer creates a JSONL trace under app-private storage. Scraper and Settings screens provide **Share installer trace**. The trace records stage names, command summaries, start/end timestamps, duration, exit codes, PTY output, and exception stacks. Environment variables and API keys are not included.
 
-Android checks virtual-environment executables as rootfs entries without following guest absolute symlinks on the Android host. The final installer stage then verifies the Python executable, import set, readiness markers, WireProxy, libvips, and llama.cpp from inside Debian/PRoot before reporting success. Browser packages are also reused only after a fresh Playwright launch smoke test. Scraper staging is removed from a `finally` block on success, failure, and cancellation.
+Android checks virtual-environment executables as rootfs entries without following guest absolute symlinks on the Android host. The final installer stage then verifies the Python executable, import set, readiness markers, WireProxy, libvips, and llama.cpp from inside Debian/PRoot before reporting success. Browser packages are also reused only after a fresh Playwright launch smoke test. Scraper staging is removed from a `finally` block on success, failure, and cancellation, but only after the PTY child has exited and been reaped. If the worker does not exit within 10 seconds after PTY close, staging is preserved rather than deleted while a process may still be writing to it.
 
 ### Debian alias fix
 
