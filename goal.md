@@ -868,3 +868,19 @@ The failure was introduced by the previous patch: shell variables inside Kotlin'
 
 ### Validation
 - This is source-level correction only. A new Android CI run must compile, test, assemble, report signer, and upload before a new APK is considered usable.
+
+
+## Session checkpoint / handoff (2026-12-06, serialize PRoot service actions until process exit)
+
+- Full Studio and global Stop previously nulled job/session references immediately after cancel/close. `Job.isActive` becomes false on cancellation request, before the coroutine `finally` finishes and before the PRoot child is necessarily reaped.
+- Dataset pipeline and WebUI finalizers previously released PTY handles without awaiting the reaper. That could allow a new Install/Pipeline/Scrape to overlap the tail of a cancelled guest process.
+
+### Fix in this update
+- Start actions now use a shared in-flight guard that checks both incomplete jobs and retained PRoot session handles.
+- Stop actions request cancellation and PTY close but keep references until their finalizers see process exit.
+- Full Studio and dataset pipeline wait for PTY exit/reap before releasing their command slots.
+- Scraper, pipeline and WebUI sessions that exceed the 10-second wait remain referenced and block new PRoot operations; a monitor clears them only after the reaper reports exit. Scraper staging is deleted only after the child exit is confirmed.
+- Foreground service shutdown is centralized and occurs only when all jobs are complete and no guest session remains.
+
+### Validation
+- Source-level concurrency hardening. New CI must pass Python/native tests, app JVM tests, NDK build, APK assembly, signer report and artifact upload. Physical handset stop/restart and cancel-during-download stress tests remain required.

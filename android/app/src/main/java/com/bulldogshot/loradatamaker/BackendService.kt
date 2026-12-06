@@ -32,7 +32,10 @@ import kotlin.coroutines.coroutineContext
 
 class BackendService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    @Volatile
     private var operation: Job? = null
+
+    @Volatile
     private var webUiJob: Job? = null
 
     @Volatile
@@ -55,19 +58,17 @@ class BackendService : Service() {
         when (intent?.action) {
             ACTION_WEB_STOP -> {
                 webUiSession?.close()
-                webUiSession = null
                 webUiJob?.cancel()
-                webUiJob = null
                 BackendState.setWebUiActive(false, "Full Studio stopped.")
-                if (operation?.isActive != true) {
-                    stopForeground(STOP_FOREGROUND_REMOVE)
-                    stopSelf(startId)
-                }
+                stopServiceIfIdle()
                 return START_NOT_STICKY
             }
 
             ACTION_WEB_START -> {
-                if (webUiJob?.isActive == true || operation?.isActive == true) return START_NOT_STICKY
+                if (hasRuntimeWorkInFlight()) {
+                    BackendState.appendLog("Another PRoot operation or guest process is still shutting down.")
+                    return START_NOT_STICKY
+                }
                 if (!app.runtime.isReady()) {
                     BackendState.set(BackendPhase.Missing, "Install All before opening Full Studio.")
                     BackendState.appendLog("Full Studio requires the complete PRoot and core engine setup.")
@@ -80,13 +81,10 @@ class BackendService : Service() {
             ACTION_STOP -> {
                 operation?.cancel()
                 webUiSession?.close()
-                webUiSession = null
                 webUiJob?.cancel()
-                webUiJob = null
                 BackendState.setWebUiActive(false, "Full Studio stopped.")
 
                 scraperSession?.close()
-                scraperSession = null
                 app.runtime.cancelCurrentCommand()
                 if (BackendState.status.value.phase == BackendPhase.Scraping) {
                     BackendState.finishScrape("Scrape cancelled by user.")
@@ -98,20 +96,22 @@ class BackendService : Service() {
                 }
                 BackendState.setRuntimeStatus(app.runtime.isReady(), app.runtime.isBrowserReady(), app.runtime.isEngineReady())
                 BackendState.appendLog("Operation cancelled by user.")
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf(startId)
+                stopServiceIfIdle()
                 return START_NOT_STICKY
             }
 
             ACTION_INSTALL -> {
-                if (operation?.isActive == true || webUiJob?.isActive == true) return START_NOT_STICKY
+                if (hasRuntimeWorkInFlight()) {
+                    BackendState.appendLog("Another PRoot operation or guest process is still shutting down.")
+                    return START_NOT_STICKY
+                }
                 startAsForeground("Installing Debian scraper runtime…")
                 operation = scope.launch { installScraperRuntime() }
             }
 
             ACTION_PIPELINE -> {
-                if (operation?.isActive == true || webUiJob?.isActive == true) {
-                    BackendState.appendLog("Another background operation is already running.")
+                if (hasRuntimeWorkInFlight()) {
+                    BackendState.appendLog("Another PRoot operation or guest process is still shutting down.")
                     return START_NOT_STICKY
                 }
                 val datasetId = intent.getStringExtra(EXTRA_DATASET_ID).orEmpty()
@@ -122,8 +122,8 @@ class BackendService : Service() {
             }
 
             ACTION_SCRAPE -> {
-                if (operation?.isActive == true || webUiJob?.isActive == true) {
-                    BackendState.appendLog("Another background operation is already running.")
+                if (hasRuntimeWorkInFlight()) {
+                    BackendState.appendLog("Another PRoot operation or guest process is still shutting down.")
                     return START_NOT_STICKY
                 }
                 val datasetId = intent.getStringExtra(EXTRA_DATASET_ID).orEmpty()
@@ -207,10 +207,7 @@ class BackendService : Service() {
         } finally {
             runCatching { trace.close() }
             if (operation === coroutineContext[Job]) operation = null
-            if (webUiJob?.isActive != true) {
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
-            }
+            stopServiceIfIdle()
         }
     }
 
@@ -262,11 +259,21 @@ class BackendService : Service() {
             BackendState.set(BackendPhase.Failed, "Could not start Full Studio.", error.message)
             BackendState.appendLog("ERROR: " + error.stackTraceToString())
         } finally {
-            webUiSession = null
-            session?.let { app.runtime.releaseCommand(it) }
-            stopForeground(STOP_FOREGROUND_REMOVE)
+            val serverStopped = session?.let { closeSessionAndAwaitExit(it, "Full Studio") } ?: true
+            if (serverStopped) {
+                if (webUiSession === session) webUiSession = null
+                session?.let { app.runtime.releaseCommand(it) }
+            } else {
+                BackendState.appendLog("WARNING: Full Studio process has not been reaped; new PRoot operations remain blocked.")
+                session?.let { finished ->
+                    monitorSessionExit(finished) {
+                        if (webUiSession === finished) webUiSession = null
+                        app.runtime.releaseCommand(finished)
+                    }
+                }
+            }
             if (webUiJob === coroutineContext[Job]) webUiJob = null
-            if (operation?.isActive != true) stopSelf()
+            stopServiceIfIdle()
         }
     }
 
@@ -338,13 +345,21 @@ class BackendService : Service() {
             BackendState.set(BackendPhase.Failed, "Dataset pipeline failed.", error.message)
             BackendState.appendLog("ERROR: " + error.stackTraceToString())
         } finally {
-            scraperSession = null
-            session?.let { app.runtime.releaseCommand(it) }
-            if (operation === coroutineContext[Job]) operation = null
-            if (webUiJob?.isActive != true) {
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+            val commandStopped = session?.let { closeSessionAndAwaitExit(it, "Dataset pipeline") } ?: true
+            if (commandStopped) {
+                if (scraperSession === session) scraperSession = null
+                session?.let { app.runtime.releaseCommand(it) }
+            } else {
+                BackendState.appendLog("WARNING: Dataset pipeline process has not been reaped; new PRoot operations remain blocked.")
+                session?.let { finished ->
+                    monitorSessionExit(finished) {
+                        if (scraperSession === finished) scraperSession = null
+                        app.runtime.releaseCommand(finished)
+                    }
+                }
             }
+            if (operation === coroutineContext[Job]) operation = null
+            stopServiceIfIdle()
         }
     }
 
@@ -494,9 +509,9 @@ class BackendService : Service() {
             )
             BackendState.appendLog("ERROR: " + error.stackTraceToString())
         } finally {
-            val workerStopped = session?.let { closeSessionAndAwaitExit(it) } ?: true
-            scraperSession = null
+            val workerStopped = session?.let { closeSessionAndAwaitExit(it, "Python scraper worker") } ?: true
             if (workerStopped) {
+                if (scraperSession === session) scraperSession = null
                 runCatching { app.runtime.cleanupScraperJob(jobId) }
                     .onFailure {
                         BackendState.appendLog("WARNING: scraper staging cleanup failed: " + it.message)
@@ -505,27 +520,59 @@ class BackendService : Service() {
                 BackendState.appendLog(
                     "WARNING: scraper worker did not exit after PTY close; staging was preserved to avoid deleting files while the worker may still be writing.",
                 )
+                session?.let { finished ->
+                    monitorSessionExit(finished) {
+                        if (scraperSession === finished) scraperSession = null
+                        runCatching { app.runtime.cleanupScraperJob(jobId) }
+                            .onFailure {
+                                BackendState.appendLog("WARNING: deferred scraper staging cleanup failed: " + it.message)
+                            }
+                    }
+                }
             }
             if (operation === coroutineContext[Job]) operation = null
-            if (webUiJob?.isActive != true) {
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
-            }
+            stopServiceIfIdle()
         }
     }
 
     private suspend fun closeSessionAndAwaitExit(
         session: ProotLauncher.Session,
+        operationName: String,
         timeoutMillis: Long = 10_000L,
     ): Boolean = withContext(NonCancellable) {
         runCatching { session.close() }
             .onFailure {
-                BackendState.appendLog("WARNING: scraper PTY close failed: " + it.message)
+                BackendState.appendLog("WARNING: " + operationName + " PTY close failed: " + it.message)
             }
         withTimeoutOrNull(timeoutMillis) {
             while (session.exitCode == null) delay(50)
             true
         } ?: false
+    }
+
+    private fun monitorSessionExit(session: ProotLauncher.Session, onReaped: () -> Unit) {
+        scope.launch {
+            while (session.exitCode == null) delay(100)
+            runCatching(onReaped).onFailure {
+                BackendState.appendLog("WARNING: deferred PTY cleanup failed: " + it.message)
+            }
+            stopServiceIfIdle()
+        }
+    }
+
+    @Synchronized
+    private fun hasRuntimeWorkInFlight(): Boolean =
+        operation?.isCompleted == false ||
+            webUiJob?.isCompleted == false ||
+            webUiSession != null ||
+            scraperSession != null
+
+    @Synchronized
+    private fun stopServiceIfIdle() {
+        if (!hasRuntimeWorkInFlight()) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
     }
 
     private fun processWorkerEvent(line: String) {
