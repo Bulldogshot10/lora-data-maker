@@ -826,3 +826,31 @@ The failure was introduced by the previous patch: shell variables inside Kotlin'
 1. Inspect the new workflow run: require all Android build/test steps, signer report, and APK artifact upload to succeed.
 2. Record the signer SHA-256 for that artifact.
 3. Do not recommend installing it over the current user APK while the signing fingerprint differs; plan stable signing/migration first.
+
+
+## Session checkpoint / handoff (2026-12-06, remove stale Python package files and fingerprint dependency spec)
+
+### Confirmed update conflict
+- Gradle bundles the current \`src/**\` and \`tools/**\` files into \`lora-data-maker.zip\`.
+- \`extractBackendArchive()\` previously overlaid those files on the existing Debian source tree. It did not remove modules deleted/renamed in a new APK, so stale Python files could remain importable across app updates.
+- The engine marker was independent of the dependency declaration in \`pyproject.toml\`; a future optional-dependency change could reuse an older environment if the small smoke-test imports still passed.
+
+### Fix in this update
+- Extraction now removes only \`src/lora_data_maker\` and \`tools\` before unpacking the APK's app-managed source. It preserves editable metadata in \`src/lora_data_maker.egg-info\`, \`.venv\`, engine runtimes, user datasets, and other app data.
+- After unpack, it requires \`src/lora_data_maker/__init__.py\`, \`tools/android_scraper_worker.py\`, and \`pyproject.toml\` to exist.
+- Core engine install records the SHA-256 fingerprint of \`pyproject.toml\` at \`.engine-deps-sha256\` only after pip install and \`pip check\`.
+- Existing engine reuse checks the fingerprint when present, executes \`pip check\`, validates the required optional Python modules, and backfills the fingerprint for earlier healthy environments where it is absent.
+- A changed dependency declaration or missing optional module routes the installer through core dependency repair instead of trusting the old readiness marker.
+
+### Compatibility evidence
+- The Android trace-producing commit \`1b0c44e\`, audit commit \`af0cb18\`, and current base \`f03844b\` all have the same \`pyproject.toml\` blob SHA: \`87b9c642f4a31e576b9925219be18079c6d91ab7\`. Thus the legacy no-fingerprint installation observed in the user's trace was built from the same dependency declaration; after the comprehensive module checks pass, the marker can be safely backfilled without forcing an unnecessary llama.cpp rebuild.
+
+### Validation
+- Source-level checks confirm all shell variables in the Kotlin raw strings are escaped and the archive validation anchors are present.
+- CI compilation/tests/APK build for this commit remain pending. No on-device extraction/update test is claimed.
+
+### Next steps
+1. Inspect the current workflow run #47, including the signer report and artifact upload.
+2. Inspect the new CI run for this commit and fix any actual compiler/test failure.
+3. On a handset, validate backend update extraction, engine dependency fingerprint backfill, subsequent no-download reuse, and Full Studio.
+4. Do not ask the user to uninstall the existing APK; signing migration remains a separate data-preservation requirement.

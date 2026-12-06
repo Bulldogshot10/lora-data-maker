@@ -278,6 +278,10 @@ class DebianRuntime(
             export CMAKE_ARGS="-DGGML_BLAS=ON -DGGML_BLAS_VENDOR=OpenBLAS"
             export CMAKE_BUILD_PARALLEL_LEVEL=2
             /opt/lora-data-maker/.venv/bin/python -m pip install --no-cache-dir -e '/opt/lora-data-maker[web,tagger,quality,caption-onnx,caption-vlm,playwright-linux,chromium]'
+            /opt/lora-data-maker/.venv/bin/python -m pip check
+            ENGINE_DEPS_SHA256="\${'$'}(sha256sum /opt/lora-data-maker/pyproject.toml | cut -d ' ' -f1)"
+            printf '%s\n' "\${'$'}ENGINE_DEPS_SHA256" > /opt/lora-data-maker/.engine-deps-sha256.tmp
+            mv /opt/lora-data-maker/.engine-deps-sha256.tmp /opt/lora-data-maker/.engine-deps-sha256
             WIREPROXY_ARCHIVE=/tmp/wireproxy-v1.1.2-linux-arm64.tar.gz
             WIREPROXY_DIR=/tmp/wireproxy-v1.1.2
             rm -rf "${'$'}WIREPROXY_DIR"
@@ -325,11 +329,31 @@ class DebianRuntime(
         val engineMarker = File(rootfs, "opt/lora-data-maker/.engines-ready")
         val engineVerification = """
             set -eu
-            /opt/lora-data-maker/.venv/bin/python -c "import cv2, numpy, onnxruntime, llama_cpp"
+            ENGINE_DEPS_SHA256="\${'$'}(sha256sum /opt/lora-data-maker/pyproject.toml | cut -d ' ' -f1)"
+            RECORDED_ENGINE_DEPS_SHA256="\${'$'}(cat /opt/lora-data-maker/.engine-deps-sha256 2>/dev/null || true)"
+            if [ -n "\${'$'}RECORDED_ENGINE_DEPS_SHA256" ] && [ "\${'$'}RECORDED_ENGINE_DEPS_SHA256" != "\${'$'}ENGINE_DEPS_SHA256" ]; then
+                echo "Python dependency specification changed; repairing the core environment."
+                exit 42
+            fi
+            /opt/lora-data-maker/.venv/bin/python -m pip check
+            /opt/lora-data-maker/.venv/bin/python - <<'PY'
+            import importlib.util
+
+            required_modules = (
+                "PIL", "requests", "playwright", "selenium", "cv2", "numpy",
+                "onnxruntime", "llama_cpp", "fastapi", "httpx", "multipart",
+                "uvicorn", "huggingface_hub", "transformers",
+            )
+            missing = [name for name in required_modules if importlib.util.find_spec(name) is None]
+            if missing:
+                raise SystemExit("Missing Python modules: " + ", ".join(missing))
+            PY
             wireproxy --help >/dev/null
             vips --version >/dev/null
             llama-cli --version >/dev/null
             llama-server --version >/dev/null
+            printf '%s\n' "\${'$'}ENGINE_DEPS_SHA256" > /opt/lora-data-maker/.engine-deps-sha256.tmp
+            mv /opt/lora-data-maker/.engine-deps-sha256.tmp /opt/lora-data-maker/.engine-deps-sha256
             touch /opt/lora-data-maker/.engines-ready
         """.trimIndent()
         val existingEngineCheck = if (engineMarker.isFile) {
@@ -371,7 +395,9 @@ class DebianRuntime(
             test -f /opt/lora-data-maker/.scraper-ready
             test -x /opt/lora-data-maker/.venv/bin/python
             test -f /opt/lora-data-maker/.engines-ready
-            /opt/lora-data-maker/.venv/bin/python -c "import PIL, requests, playwright, cv2, numpy, onnxruntime, llama_cpp"
+            test "$(sha256sum /opt/lora-data-maker/pyproject.toml | cut -d ' ' -f1)" = "$(cat /opt/lora-data-maker/.engine-deps-sha256)"
+            /opt/lora-data-maker/.venv/bin/python -m pip check
+            /opt/lora-data-maker/.venv/bin/python -c "import PIL, requests, playwright, cv2, numpy, onnxruntime, llama_cpp, fastapi, httpx, multipart, uvicorn, huggingface_hub, transformers, selenium"
             wireproxy --help >/dev/null
             vips --version >/dev/null
             llama-cli --version >/dev/null
@@ -747,6 +773,21 @@ class DebianRuntime(
         val canonicalRoot = destinationRoot.canonicalFile
         check(canonicalRoot.exists() || canonicalRoot.mkdirs()) { "Cannot create backend directory." }
 
+        // Replace only APK-managed source and worker trees. Preserve the editable
+        // metadata, virtualenv, Debian engines, and user datasets.
+        for (relative in listOf("src/lora_data_maker", "tools")) {
+            val managed = File(canonicalRoot, relative)
+            val parent = managed.parentFile ?: error("Invalid backend path: " + relative)
+            check(!Files.isSymbolicLink(parent.toPath()) && !Files.isSymbolicLink(managed.toPath())) {
+                "Refusing to replace a symlinked backend path: " + relative
+            }
+            if (managed.exists()) {
+                check(managed.deleteRecursively()) {
+                    "Could not remove the previous APK-managed backend path: " + relative
+                }
+            }
+        }
+
         context.assets.open("lora-data-maker.zip").use { input ->
             ZipInputStream(input).use { zip ->
                 var totalBytes = 0L
@@ -777,6 +818,16 @@ class DebianRuntime(
                     zip.closeEntry()
                 }
             }
+        }
+
+        check(File(canonicalRoot, "src/lora_data_maker/__init__.py").isFile) {
+            "Bundled backend is missing the Python package entry point."
+        }
+        check(File(canonicalRoot, "tools/android_scraper_worker.py").isFile) {
+            "Bundled backend is missing the Android scraper worker."
+        }
+        check(File(canonicalRoot, "pyproject.toml").isFile) {
+            "Bundled backend is missing pyproject.toml."
         }
     }
 
