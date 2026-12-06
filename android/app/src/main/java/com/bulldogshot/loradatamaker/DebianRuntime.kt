@@ -5,19 +5,49 @@ import android.system.Os
 import id.or.oo.pr.engine.ProotLauncher
 import java.io.File
 import java.io.FileOutputStream
+import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.LinkOption
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.zip.ZipInputStream
 
 internal fun pathEntryExistsWithoutFollowingLinks(file: File): Boolean =
     Files.exists(file.toPath(), LinkOption.NOFOLLOW_LINKS)
 
+internal fun sha256Hex(input: InputStream): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    val buffer = ByteArray(32 * 1024)
+    while (true) {
+        val count = input.read(buffer)
+        if (count < 0) break
+        digest.update(buffer, 0, count)
+    }
+    return digest.digest().joinToString("") { "%02x".format(it.toInt() and 0xff) }
+}
+
+internal fun fileMatchesSha256Marker(file: File, marker: File): Boolean = runCatching {
+    if (!file.isFile || !marker.isFile ||
+        Files.isSymbolicLink(file.toPath()) || Files.isSymbolicLink(marker.toPath())
+    ) {
+        return@runCatching false
+    }
+    val expected = marker.readText(Charsets.UTF_8).trim()
+    if (!expected.matches(Regex("^[a-f0-9]{64}$"))) return@runCatching false
+    val actual = file.inputStream().use(::sha256Hex)
+    actual == expected
+}.getOrDefault(false)
+
 class DebianRuntime(
     private val context: Context,
     private val host: LoraDataMakerApplication,
 ) {
     private val launcher = ProotLauncher(host)
+    private val bundledBackendSha256: String? by lazy {
+        runCatching {
+            context.assets.open("lora-data-maker.zip").use(::sha256Hex)
+        }.getOrNull()
+    }
 
     @Volatile
     private var activeCommand: ProotLauncher.Session? = null
@@ -35,8 +65,23 @@ class DebianRuntime(
             else -> legacyRootfs
         }
 
-    fun isEngineReady(): Boolean =
-        File(rootfs, "opt/lora-data-maker/.engines-ready").isFile
+    private fun isBackendBundleCurrent(appRoot: File): Boolean {
+        val expected = bundledBackendSha256 ?: return false
+        val marker = File(appRoot, ".backend-bundle-sha256")
+        if (!marker.isFile || Files.isSymbolicLink(marker.toPath())) return false
+        return runCatching { marker.readText(Charsets.UTF_8).trim() == expected }
+            .getOrDefault(false)
+    }
+
+    fun isEngineReady(): Boolean {
+        val appRoot = File(rootfs, "opt/lora-data-maker")
+        return File(appRoot, ".engines-ready").isFile &&
+            fileMatchesSha256Marker(
+                File(appRoot, "pyproject.toml"),
+                File(appRoot, ".engine-deps-sha256"),
+            ) &&
+            isBackendBundleCurrent(appRoot)
+    }
 
     /**
      * Check entries inside the Debian rootfs without following an absolute guest symlink
@@ -49,7 +94,7 @@ class DebianRuntime(
         val appRoot = File(currentRootfs, "opt/lora-data-maker")
         return File(appRoot, ".scraper-ready").isFile &&
             pathEntryExistsWithoutFollowingLinks(File(appRoot, ".venv/bin/python")) &&
-            File(appRoot, ".engines-ready").isFile
+            isEngineReady()
     }
 
     fun readinessSummary(): String {
@@ -58,7 +103,12 @@ class DebianRuntime(
         return "rootfs=" + currentRootfs.absolutePath +
             ", scraperMarker=" + File(appRoot, ".scraper-ready").isFile +
             ", pythonPathEntry=" + pathEntryExistsWithoutFollowingLinks(File(appRoot, ".venv/bin/python")) +
-            ", engineMarker=" + File(appRoot, ".engines-ready").isFile
+            ", engineMarker=" + File(appRoot, ".engines-ready").isFile +
+            ", engineDependencyFingerprint=" + fileMatchesSha256Marker(
+                File(appRoot, "pyproject.toml"),
+                File(appRoot, ".engine-deps-sha256"),
+            ) +
+            ", backendBundleFingerprint=" + isBackendBundleCurrent(appRoot)
     }
 
     fun isBrowserReady(): Boolean {
@@ -795,6 +845,18 @@ class DebianRuntime(
         val destinationRoot = File(rootfs, "opt/lora-data-maker")
         val canonicalRoot = destinationRoot.canonicalFile
         check(canonicalRoot.exists() || canonicalRoot.mkdirs()) { "Cannot create backend directory." }
+        val bundleMarker = File(canonicalRoot, ".backend-bundle-sha256")
+        val bundleMarkerTemp = File(canonicalRoot, ".backend-bundle-sha256.tmp")
+        check(
+            !Files.isSymbolicLink(bundleMarker.toPath()) &&
+                !Files.isSymbolicLink(bundleMarkerTemp.toPath()),
+        ) { "Refusing to replace a symlinked backend fingerprint marker." }
+        if (bundleMarker.exists()) check(bundleMarker.delete()) {
+            "Could not invalidate the previous backend bundle fingerprint."
+        }
+        if (bundleMarkerTemp.exists()) check(bundleMarkerTemp.delete()) {
+            "Could not remove a stale backend fingerprint temporary file."
+        }
 
         // Replace only APK-managed source and worker trees. Preserve the editable
         // metadata, virtualenv, Debian engines, and user datasets.
@@ -851,6 +913,16 @@ class DebianRuntime(
         }
         check(File(canonicalRoot, "pyproject.toml").isFile) {
             "Bundled backend is missing pyproject.toml."
+        }
+
+        val fingerprint = bundledBackendSha256
+            ?: error("Could not calculate the bundled Python backend fingerprint.")
+        FileOutputStream(bundleMarkerTemp).use { output ->
+            output.write((fingerprint + "\n").toByteArray(Charsets.UTF_8))
+            output.fd.sync()
+        }
+        check(bundleMarkerTemp.renameTo(bundleMarker)) {
+            "Could not publish the bundled Python backend fingerprint."
         }
     }
 

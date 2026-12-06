@@ -86,6 +86,7 @@ class BackendService : Service() {
                     return START_NOT_STICKY
                 }
                 startAsForeground("Starting local Full Studio…")
+                BackendState.setRuntimeOperationPending(true)
                 webUiJob = scope.launch { runFullStudio() }
             }
 
@@ -117,6 +118,7 @@ class BackendService : Service() {
                     return START_NOT_STICKY
                 }
                 startAsForeground("Installing Debian scraper runtime…")
+                BackendState.setRuntimeOperationPending(true)
                 operation = scope.launch { installScraperRuntime() }
             }
 
@@ -129,6 +131,7 @@ class BackendService : Service() {
                 val datasetName = intent.getStringExtra(EXTRA_DATASET_NAME).orEmpty()
                 val cliArguments = intent.getStringArrayListExtra(EXTRA_CLI_ARGUMENTS).orEmpty()
                 startAsForeground("Running dataset pipeline…")
+                BackendState.setRuntimeOperationPending(true)
                 operation = scope.launch { runDatasetPipeline(datasetId, datasetName, cliArguments) }
             }
 
@@ -142,6 +145,7 @@ class BackendService : Service() {
                 val backend = intent.getStringExtra(EXTRA_BACKEND).orEmpty()
                 val count = intent.getIntExtra(EXTRA_COUNT, 100)
                 startAsForeground("Starting Python scraper…")
+                BackendState.setRuntimeOperationPending(true)
                 operation = scope.launch {
                     runScraper(datasetId, query, backend, count)
                 }
@@ -591,8 +595,11 @@ class BackendService : Service() {
     @Synchronized
     private fun stopServiceIfIdle() {
         if (!hasRuntimeWorkInFlight()) {
+            BackendState.setRuntimeOperationPending(false)
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
+        } else {
+            BackendState.setRuntimeOperationPending(true)
         }
     }
 

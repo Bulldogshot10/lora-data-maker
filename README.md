@@ -455,4 +455,4 @@ The image quality/dedup cleaning stage remains an explicit optional button becau
 
 The Android app is being refactored to a native Kotlin/Jetpack Compose frontend with a C++20 Dataset Manager and a Debian PRoot Python scraper worker. Termux and the former FastAPI WebView UI are not required. The scraper sends files to a private staging directory; the Android service verifies each file's size and SHA-256 before native C++ import.
 
-See [docs/ANDROID_APK.md](docs/ANDROID_APK.md) for the architecture, build instructions, installer trace, confirmed Debian setup bug, and current implementation status. The target APK ABI is arm64-v8a. OpenCV/libvips processing and ONNX/llama.cpp inference are pending native runtime integration.
+See [docs/ANDROID_APK.md](docs/ANDROID_APK.md) for the architecture, build instructions, installer diagnostics, runtime bundle/dependency freshness checks, and current implementation status. Website-login cookie transfer is not wired into the APK yet. The target APK ABI is arm64-v8a. OpenCV/libvips processing and ONNX/llama.cpp inference are pending native runtime integration.

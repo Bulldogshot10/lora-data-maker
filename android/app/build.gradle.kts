@@ -8,6 +8,8 @@ plugins {
 val repoRoot = rootProject.projectDir.parentFile
 val backendAssets = layout.buildDirectory.dir("generated/backend-assets")
 val bundleBackend = tasks.register<Zip>("bundlePythonBackend") {
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
     from(repoRoot) {
         include("src/**")
         include("tools/**")

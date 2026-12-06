@@ -179,7 +179,9 @@ fun WorkspaceApp(
                         onInstallRuntime = onInstallRuntime,
                         onOpenFullStudio = {
                             backStack.select(StudioDestination)
-                            if (runtimeStatus.runtimeReady && !runtimeStatus.webUiActive) {
+                            if (runtimeStatus.runtimeReady && !runtimeStatus.webUiActive &&
+                                !runtimeStatus.runtimeOperationPending
+                            ) {
                                 onStartWebUi()
                             }
                         },

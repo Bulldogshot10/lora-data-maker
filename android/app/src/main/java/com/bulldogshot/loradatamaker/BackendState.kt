@@ -29,7 +29,7 @@ object BackendState {
     val status: StateFlow<BackendStatus> = mutable.asStateFlow()
 
     fun initialize(installed: Boolean) {
-        if (mutable.value.phase in setOf(
+        if (mutable.value.runtimeOperationPending || mutable.value.phase in setOf(
                 BackendPhase.Installing,
                 BackendPhase.Starting,
                 BackendPhase.Running,

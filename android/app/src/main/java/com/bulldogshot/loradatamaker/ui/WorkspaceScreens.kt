@@ -683,8 +683,12 @@ fun PipelineScreen(
             OutlinedButton(onClick = onCancelOperation, modifier = Modifier.fillMaxWidth()) {
                 Text("Cancel installation")
             }
-        } else if (!runtimeStatus.engineReady) {
-            Button(onClick = onInstallRuntime, modifier = Modifier.fillMaxWidth()) {
+        } else if (!runtimeStatus.engineReady || !runtimeStatus.runtimeReady) {
+            Button(
+                onClick = onInstallRuntime,
+                enabled = !runtimeStatus.runtimeOperationPending,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
                 Text(if (runtimeStatus.phase == BackendPhase.Failed) "Retry Install All" else "Install All Core Engines")
             }
         }
@@ -700,7 +704,10 @@ fun PipelineScreen(
         }
         val selectedDataset = state.datasets.firstOrNull { it.id == selectedDatasetId }
         var datasetMenuExpanded by rememberSaveable { mutableStateOf(false) }
-        val busy = runtimeStatus.webUiActive || runtimeStatus.phase in setOf(
+        val busy = !runtimeStatus.runtimeReady ||
+            runtimeStatus.runtimeOperationPending ||
+            runtimeStatus.webUiActive ||
+            runtimeStatus.phase in setOf(
             BackendPhase.Installing, BackendPhase.Starting, BackendPhase.Running,
             BackendPhase.Scraping, BackendPhase.Stopping,
         )

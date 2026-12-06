@@ -1,6 +1,6 @@
 # Project Goal and Handoff
 
-Last reviewed: 2026-10-27. README and `docs/ROADMAP.md` now describe the current v2.x feature surface, including WebUI workflows and the optional Playwright WireGuard proxy.
+Last reviewed: 2026-12-06. README and `docs/ROADMAP.md` now describe the current v2.x feature surface, including WebUI workflows and the optional Playwright WireGuard proxy.
 
 ## Goal
 Deliver a Termux-first and Linux-compatible dataset preparation toolkit for LoRA training: scrape, validate, deduplicate, quality-filter, crop/resize, tag or caption, export, and package datasets. Model training and image generation are outside this project's scope.
@@ -25,6 +25,13 @@ Deliver a Termux-first and Linux-compatible dataset preparation toolkit for LoRA
 ### Not implemented / deferred
 - Direct-device benchmark phase is explicitly deferred until target Android/Termux hardware testing.
 - Training LoRA weights and generating images are non-goals for this repository.
+
+### Standalone Android branch status (android/native-core)
+- **CI verified on the parent audit checkpoint:** Python/native tests, NDK build, Android unit tests, APK assembly, signer report, and artifact upload passed. The final fingerprint/pending-UI patch needs its own CI run.
+- **Implemented in source, awaiting fresh CI/device verification:** native DatasetManager concurrency locking, PRoot child-reap gating, backend ZIP/dependency freshness markers, and Compose action gating during runtime shutdown.
+- **Needs physical-device verification:** first install and APK upgrade repair, cancellation and immediate restart, scraper/import, dataset pipeline, Full Studio, picker uploads, Downloads exports, WireGuard, and model inference.
+- **Not implemented in the APK:** Android website-login WebView, per-install session token, and explicit website-cookie transfer POST. The Python endpoint/consumer alone does not make this app feature available.
+
 
 ## Handoff notes for the next agent
 1. Read `docs/ARCHITECTURE.md`, `docs/CLI.md`, `docs/CONFIG.md`, `docs/INSTALL_TERMUX.md`, and `docs/TROUBLESHOOTING.md` for the relevant change.
@@ -940,3 +947,34 @@ The failure was introduced by the previous patch: shell variables inside Kotlin'
 ### Validation
 - PRoot engine source is pinned at `oonid/pr` commit `4ee28730225dddce0d942f84fbc2ad9431a68241`. Its `Session.close()` implementation wakes in-flight I/O and an independent waitpid thread records child exit. Upstream Android instrumentation tests cover closing blocked readers/writers and verifying the child is reaped.
 - The lifecycle patch and regression test still require a fresh Android CI run. Device stress testing of cancel-during-`apt`/`pip` and immediate restart remains outstanding.
+
+
+## Session checkpoint / handoff (2026-12-06, backend bundle freshness and runtime operation UI gate)
+
+### Additional end-to-end defects confirmed
+- LoraDataMakerApplication.onCreate() used readiness markers only. The installer fingerprinted pyproject.toml when Install All was run, but the app did not compare the previously extracted backend with the new APK's lora-data-maker.zip at startup. After an APK update, changed Python modules could remain stale while the UI still showed READY until the user manually ran Install All.
+- Even after dependency fingerprinting, the app should reject a READY state when the currently installed pyproject.toml differs from the saved engine dependency hash.
+- In the brief interval after cancellation/error changes the visible phase to Ready/Failed but before PRoot child reaping, service-side operation rejection was correct but some Compose buttons could still appear active.
+
+### Patch prepared
+- Added an exact SHA-256 fingerprint for the packaged backend ZIP. The Gradle ZIP task fixes entry order and timestamps for deterministic archives.
+- The installer invalidates the old backend fingerprint before replacing managed source trees, validates required entry points, then atomically publishes the new bundle fingerprint.
+- isEngineReady() now requires both .engines-ready and an exact pyproject.toml dependency hash match. It also verifies the extracted backend ZIP fingerprint against the asset packaged in this APK.
+- isReady() now depends on that complete engine/backend freshness result. A changed APK bundle cannot silently reuse stale Python source; it reports the runtime as needing Install All/repair.
+- Added JVM tests for matching/mismatching/missing/symlinked fingerprint markers.
+- Added BackendStatus.runtimeOperationPending; the service sets it after foreground start is accepted and clears it only after no job/session/installer PTY remains. Compose Overview, Datasets, Scraper, Pipeline and Full Studio actions use this flag. Pipeline also requires runtimeReady, not only the core-engine marker.
+- BackendState.initialize() preserves a pending operation state instead of replacing it during reinitialization.
+- The previous audit patches in the same final batch cover native DatasetManager locking/concurrent import regression, dataset-edit pause during active PRoot sessions, import spinner recovery, and installer PTY process reaping.
+
+### Validation baseline
+- Parent commit 32024380953ac447b837c0b55810a01e9d28c9c8 completed CI run #53 (47600669496) with SUCCESS.
+- Python suite: 422 passed, 2 skipped, 1 deselected. Native concurrent DatasetManager test: passed. Android job: :core-native:externalNativeBuildDebug, :app:testDebugUnitTest, and :app:assembleDebug passed. APK signer report and artifact upload passed.
+- Parent APK artifact ID 15966552612; artifact ZIP SHA-256 7b76e970d3b116ba727ef41a1bbc6d022e2e3d7358e3810d693490dc7f152a7c; certificate SHA-256 d45d7926f051416b1b9f7909773ec3f043605572fe3e0283552db8542f159d98.
+- The fingerprint and pending-UI patches prepared after #53 still need their own fresh CI build/test run. Do not attribute #53 to those later changes.
+- Physical arm64 device testing remains outstanding, including APK upgrade detection, Install All/repair, cancellation and immediate restart, scrape/import, pipeline, Full Studio, WebView uploads/downloads, WireGuard, and real model inference.
+
+### Next steps
+1. Commit the full staged audit changes to the existing android/native-core branch using an expected-HEAD lease.
+2. Inspect the new CI run logs end-to-end; require Python/native tests, Android unit tests, NDK build, APK assembly, signer report, and artifact upload to pass.
+3. Validate runtime fingerprint repair and PTY cancellation/reap on a physical handset before marking device behavior complete.
+4. Keep website-login cookie transfer marked unavailable until the Android login/token/POST flow is implemented and tested.

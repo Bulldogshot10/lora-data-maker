@@ -134,3 +134,10 @@ The Android website-login cookie-transfer flow is not currently wired into this 
 
 
 Installer cancellation keeps the runtime operation gate closed until the PRoot PTY child is actually reaped. The runtime retains an installer command handle when cancellation closes the PTY but the waitpid reaper has not yet reported exit; the service monitors that handle and only then releases the operation slot.
+
+
+## Runtime bundle and dependency fingerprinting
+
+The Android app compares the installed Debian backend against the exact lora-data-maker.zip asset shipped in the APK. The ZIP task uses deterministic entry ordering and timestamps. After a successful extraction, the installer writes the bundle SHA-256 marker. Startup readiness also compares the current backend bundle fingerprint and the extracted pyproject.toml against their recorded SHA-256 markers. A new APK with changed Python sources or dependency specifications therefore reports the runtime as needing Install All/repair instead of exposing stale backend files as ready. The fingerprint markers are published only after their corresponding extraction or dependency checks finish successfully.
+
+Runtime operation state is tracked separately from the display phase. Install, scrape, pipeline, and Full Studio actions remain disabled until the foreground service confirms all PRoot jobs and child processes have exited and been reaped, even when a canceled or failed operation has already changed its display phase to Ready or Failed.

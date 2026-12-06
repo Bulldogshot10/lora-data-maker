@@ -30,4 +30,16 @@ class BackendStateTest {
         assertEquals(BackendPhase.Ready, BackendState.status.value.phase)
         assertEquals(null, BackendState.status.value.activeJobId)
     }
+
+    @Test
+    fun runtimeOperationPendingTracksGuestShutdownIndependentlyOfUiPhase() {
+        BackendState.setRuntimeOperationPending(false)
+        BackendState.initialize(true)
+        BackendState.setRuntimeOperationPending(true)
+        BackendState.set(BackendPhase.Failed, "Operation cancelled; waiting for process exit.")
+        assertEquals(true, BackendState.status.value.runtimeOperationPending)
+
+        BackendState.setRuntimeOperationPending(false)
+        assertEquals(false, BackendState.status.value.runtimeOperationPending)
+    }
 }
