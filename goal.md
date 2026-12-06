@@ -854,3 +854,17 @@ The failure was introduced by the previous patch: shell variables inside Kotlin'
 2. Inspect the new CI run for this commit and fix any actual compiler/test failure.
 3. On a handset, validate backend update extraction, engine dependency fingerprint backfill, subsequent no-download reuse, and Full Studio.
 4. Do not ask the user to uninstall the existing APK; signing migration remains a separate data-preservation requirement.
+
+
+## Session checkpoint / handoff (2026-12-06, correct Kotlin raw-string dollar escaping in engine dependency checks)
+
+- The dependency fingerprint patch added shell command substitutions and shell variables inside Kotlin triple-quoted strings.
+- Source inspection caught that several new lines used a backslash-prefixed Kotlin literal-dollar expression. In Kotlin raw strings the backslash does not escape dollar interpolation; it would add a literal backslash to the guest shell script and prevent the intended command substitution or variable expansion.
+- This is a source bug even though Gradle compilation can still pass. Do not use artifacts from runs #47 or #48 as the final runtime patch; neither contains this follow-up correction.
+
+### Fix
+- Replaced every backslash-prefixed literal-dollar template in DebianRuntime.kt with the correct Kotlin literal-dollar expression, without the backslash.
+- Confirmed no backslash-prefixed templates remain and that the source still contains literal-dollar templates for guest shell variables.
+
+### Validation
+- This is source-level correction only. A new Android CI run must compile, test, assemble, report signer, and upload before a new APK is considered usable.

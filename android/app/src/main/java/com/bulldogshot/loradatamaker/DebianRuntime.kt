@@ -279,8 +279,8 @@ class DebianRuntime(
             export CMAKE_BUILD_PARALLEL_LEVEL=2
             /opt/lora-data-maker/.venv/bin/python -m pip install --no-cache-dir -e '/opt/lora-data-maker[web,tagger,quality,caption-onnx,caption-vlm,playwright-linux,chromium]'
             /opt/lora-data-maker/.venv/bin/python -m pip check
-            ENGINE_DEPS_SHA256="\${'$'}(sha256sum /opt/lora-data-maker/pyproject.toml | cut -d ' ' -f1)"
-            printf '%s\n' "\${'$'}ENGINE_DEPS_SHA256" > /opt/lora-data-maker/.engine-deps-sha256.tmp
+            ENGINE_DEPS_SHA256="${'$'}(sha256sum /opt/lora-data-maker/pyproject.toml | cut -d ' ' -f1)"
+            printf '%s\n' "${'$'}ENGINE_DEPS_SHA256" > /opt/lora-data-maker/.engine-deps-sha256.tmp
             mv /opt/lora-data-maker/.engine-deps-sha256.tmp /opt/lora-data-maker/.engine-deps-sha256
             WIREPROXY_ARCHIVE=/tmp/wireproxy-v1.1.2-linux-arm64.tar.gz
             WIREPROXY_DIR=/tmp/wireproxy-v1.1.2
@@ -329,9 +329,9 @@ class DebianRuntime(
         val engineMarker = File(rootfs, "opt/lora-data-maker/.engines-ready")
         val engineVerification = """
             set -eu
-            ENGINE_DEPS_SHA256="\${'$'}(sha256sum /opt/lora-data-maker/pyproject.toml | cut -d ' ' -f1)"
-            RECORDED_ENGINE_DEPS_SHA256="\${'$'}(cat /opt/lora-data-maker/.engine-deps-sha256 2>/dev/null || true)"
-            if [ -n "\${'$'}RECORDED_ENGINE_DEPS_SHA256" ] && [ "\${'$'}RECORDED_ENGINE_DEPS_SHA256" != "\${'$'}ENGINE_DEPS_SHA256" ]; then
+            ENGINE_DEPS_SHA256="${'$'}(sha256sum /opt/lora-data-maker/pyproject.toml | cut -d ' ' -f1)"
+            RECORDED_ENGINE_DEPS_SHA256="${'$'}(cat /opt/lora-data-maker/.engine-deps-sha256 2>/dev/null || true)"
+            if [ -n "${'$'}RECORDED_ENGINE_DEPS_SHA256" ] && [ "${'$'}RECORDED_ENGINE_DEPS_SHA256" != "${'$'}ENGINE_DEPS_SHA256" ]; then
                 echo "Python dependency specification changed; repairing the core environment."
                 exit 42
             fi
@@ -352,7 +352,7 @@ class DebianRuntime(
             vips --version >/dev/null
             llama-cli --version >/dev/null
             llama-server --version >/dev/null
-            printf '%s\n' "\${'$'}ENGINE_DEPS_SHA256" > /opt/lora-data-maker/.engine-deps-sha256.tmp
+            printf '%s\n' "${'$'}ENGINE_DEPS_SHA256" > /opt/lora-data-maker/.engine-deps-sha256.tmp
             mv /opt/lora-data-maker/.engine-deps-sha256.tmp /opt/lora-data-maker/.engine-deps-sha256
             touch /opt/lora-data-maker/.engines-ready
         """.trimIndent()
