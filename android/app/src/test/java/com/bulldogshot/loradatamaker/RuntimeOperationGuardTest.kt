@@ -39,6 +39,19 @@ class RuntimeOperationGuardTest {
     }
 
     @Test
+    fun unreapedInstallerCommandBlocksAfterItsJobCompletes() {
+        assertTrue(
+            shouldBlockRuntimeOperation(
+                operationIncomplete = false,
+                webUiIncomplete = false,
+                webUiSessionPending = false,
+                scraperSessionPending = false,
+                installerCommandPending = true,
+            ),
+        )
+    }
+
+    @Test
     fun fullyIdleServiceAcceptsANewOperation() {
         assertFalse(
             shouldBlockRuntimeOperation(

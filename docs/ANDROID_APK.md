@@ -131,3 +131,6 @@ Backend extraction replaces the APK-managed `src/lora_data_maker` and `tools` tr
 The native Dataset Manager serializes dataset listing, creation, and image import because those operations share the project directory and `images.jsonl`. The Compose Datasets screen pauses create/import actions while a PRoot scraper, pipeline, or Full Studio session is active. The import flow clears its progress state even when the post-import dataset-list refresh fails.
 
 The Android website-login cookie-transfer flow is not currently wired into this APK branch. The server-side API endpoint and Debian Playwright cookie-seed reader remain in the Python source, but there is no Android website-login screen, app session-token provisioning, or cookie-transfer POST action. Authenticated website session transfer must be treated as unavailable until that app-side flow is implemented and device-tested.
+
+
+Installer cancellation keeps the runtime operation gate closed until the PRoot PTY child is actually reaped. The runtime retains an installer command handle when cancellation closes the PTY but the waitpid reaper has not yet reported exit; the service monitors that handle and only then releases the operation slot.

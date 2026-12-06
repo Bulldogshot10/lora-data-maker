@@ -923,3 +923,20 @@ The failure was introduced by the previous patch: shell variables inside Kotlin'
 2. Inspect the fresh CI run logs; require Python tests, concurrent native test, NDK build, app unit tests, APK assemble, signer report, and artifact upload to pass.
 3. Keep Android website-login/cookie transfer marked not implemented until the app-side UI/token/transfer flow is restored and device-tested.
 4. Do not uninstall or clear app data to work around debug certificate mismatch.
+
+
+## Session checkpoint / handoff (2026-12-06, retain installer process slot until PTY child is reaped)
+
+### Additional lifecycle defect found
+- The pinned PRoot engine's `Session.close()` closes/wakes the PTY and its independent reaper thread sets `exitCode` asynchronously. Its instrumentation tests confirm that close wakes blocked readers/writers and the child is eventually reaped.
+- Installer commands run through `DebianRuntime.runCommand()`, which previously cleared `activeCommand` in `finally` immediately after `session.close()`. On cancellation this could happen before `exitCode` was set. The service start guard tracked the coroutine but not that installer-owned PTY, so a second runtime operation could begin while the old guest process was still exiting.
+
+### Fix prepared
+- `runCommand()` now closes the PTY and waits up to 10 seconds for the reaper before releasing the command slot. If the child remains alive, the command handle is retained.
+- Exposed `pendingCommandSession()` / `hasPendingCommand()` so BackendService includes an unreaped installer command in its start guard.
+- Installer finalization registers a session-exit monitor and only releases the handle after `exitCode` is set.
+- Extended the runtime operation guard unit test to cover a canceled installer coroutine whose PRoot child is still unreaped.
+
+### Validation
+- PRoot engine source is pinned at `oonid/pr` commit `4ee28730225dddce0d942f84fbc2ad9431a68241`. Its `Session.close()` implementation wakes in-flight I/O and an independent waitpid thread records child exit. Upstream Android instrumentation tests cover closing blocked readers/writers and verifying the child is reaped.
+- The lifecycle patch and regression test still require a fresh Android CI run. Device stress testing of cancel-during-`apt`/`pip` and immediate restart remains outstanding.

@@ -35,8 +35,10 @@ internal fun shouldBlockRuntimeOperation(
     webUiIncomplete: Boolean,
     webUiSessionPending: Boolean,
     scraperSessionPending: Boolean,
+    installerCommandPending: Boolean = false,
 ): Boolean =
-    operationIncomplete || webUiIncomplete || webUiSessionPending || scraperSessionPending
+    operationIncomplete || webUiIncomplete || webUiSessionPending ||
+        scraperSessionPending || installerCommandPending
 
 class BackendService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -215,6 +217,14 @@ class BackendService : Service() {
             BackendState.appendLog("ERROR: " + error.stackTraceToString())
         } finally {
             runCatching { trace.close() }
+            app.runtime.pendingCommandSession()?.let { pending ->
+                BackendState.appendLog(
+                    "Installer PTY has not been reaped yet; new runtime operations remain blocked until it exits.",
+                )
+                monitorSessionExit(pending) {
+                    app.runtime.releaseCommand(pending)
+                }
+            }
             if (operation === coroutineContext[Job]) operation = null
             stopServiceIfIdle()
         }
@@ -575,6 +585,7 @@ class BackendService : Service() {
         webUiIncomplete = webUiJob?.isCompleted == false,
         webUiSessionPending = webUiSession != null,
         scraperSessionPending = scraperSession != null,
+        installerCommandPending = app.runtime.hasPendingCommand(),
     )
 
     @Synchronized

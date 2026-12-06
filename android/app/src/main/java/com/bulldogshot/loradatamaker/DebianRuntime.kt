@@ -556,6 +556,23 @@ class DebianRuntime(
         if (activeCommand === session) activeCommand = null
     }
 
+    fun pendingCommandSession(): ProotLauncher.Session? =
+        activeCommand?.takeIf { it.exitCode == null }
+
+    fun hasPendingCommand(): Boolean = pendingCommandSession() != null
+
+    private fun awaitCommandExit(session: ProotLauncher.Session, timeoutMillis: Long) {
+        val deadline = System.nanoTime() + timeoutMillis * 1_000_000L
+        while (session.exitCode == null && System.nanoTime() < deadline) {
+            try {
+                Thread.sleep(50)
+            } catch (interrupted: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return
+            }
+        }
+    }
+
     private fun shellQuote(value: String): String =
         "'" + value.replace("'", "'\\''") + "'"
 
@@ -759,7 +776,13 @@ class DebianRuntime(
             throw error
         } finally {
             session.close()
-            if (activeCommand === session) activeCommand = null
+            // Closing a PTY requests child shutdown; the independent waitpid reaper
+            // sets exitCode asynchronously. Keep the command slot reserved if it
+            // has not exited yet, even when this coroutine is being cancelled.
+            awaitCommandExit(session, 10_000L)
+            if (session.exitCode != null && activeCommand === session) {
+                activeCommand = null
+            }
         }
     }
 
