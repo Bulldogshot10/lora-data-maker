@@ -805,3 +805,24 @@ The failure was introduced by the previous patch: shell variables inside Kotlin'
 2. Inspect the new CI run triggered by this commit, including APK signer report and artifact.
 3. Perform a device test that cancels an active scraper; verify PTY exit/reap is observed before staging deletion.
 4. Preserve the existing installed APK/data until a signing-compatible update or backup/migration path exists.
+
+
+## Session checkpoint / handoff (2026-12-06, CI signer fingerprint parser correction)
+
+### Run #45 result
+- Workflow run \`47590308648\` for commit \`af0cb188707795952141d28e4bff468a5f81a0de\` completed Gradle successfully:
+  - \`:core-native:externalNativeBuildDebug\` passed.
+  - \`:app:compileDebugKotlin\` passed.
+  - \`:app:testDebugUnitTest\` passed, including the new \`StudioOriginTest\`.
+  - \`:app:assembleDebug\` passed; log ended \`BUILD SUCCESSFUL\`.
+- The overall job failed only in the post-build **Report APK signing certificate** step. The step's sed parser expected \`Signer #1 certificate SHA-256 digest\`, but the actual apksigner output is \`V2 Signer: certificate SHA-256 digest\`.
+- The APK from that run was therefore not uploaded. Observed signer fingerprint in the log: \`6bceac7a0bedc29724128628bfa8c2025f2d0aeda83dad8c9c768d185728c476\`.
+
+### Fix in this update
+- Changed the CI parser to extract the exact \`V2 Signer: certificate SHA-256 digest:\` line using awk.
+- No APK source/build behavior changed.
+
+### Next steps
+1. Inspect the new workflow run: require all Android build/test steps, signer report, and APK artifact upload to succeed.
+2. Record the signer SHA-256 for that artifact.
+3. Do not recommend installing it over the current user APK while the signing fingerprint differs; plan stable signing/migration first.
