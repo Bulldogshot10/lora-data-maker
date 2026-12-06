@@ -978,3 +978,10 @@ The failure was introduced by the previous patch: shell variables inside Kotlin'
 2. Inspect the new CI run logs end-to-end; require Python/native tests, Android unit tests, NDK build, APK assembly, signer report, and artifact upload to pass.
 3. Validate runtime fingerprint repair and PTY cancellation/reap on a physical handset before marking device behavior complete.
 4. Keep website-login cookie transfer marked unavailable until the Android login/token/POST flow is implemented and tested.
+
+
+## Session checkpoint / handoff (2026-12-06, final BackendState and Compose pending-state consistency correction)
+
+- Final source review found that BackendService had been updated to call setRuntimeOperationPending(), and BackendState.initialize() referenced runtimeOperationPending, but the field/setter had been dropped from the final BackendState merge. That would have failed Android compilation and left the operation-state contract incomplete. The corrected BackendStatus now declares the Boolean field and BackendState provides its StateFlow update setter.
+- Completed UI gating for Overview installer and Full Studio navigation, Dataset create/import, Scraper launch/retry, Pipeline controls, and Full Studio start/install. The screens now use the same runtimeOperationPending value as the foreground service. Full Studio, Scraper, and Datasets also display an explicit shutdown-in-progress message.
+- This correction is committed separately and requires CI validation. Do not use the parent run #54 as validation for this follow-up.

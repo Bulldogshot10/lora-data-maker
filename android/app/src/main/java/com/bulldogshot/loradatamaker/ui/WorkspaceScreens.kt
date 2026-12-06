@@ -104,7 +104,7 @@ fun OverviewScreen(
         BackendPhase.Running,
         BackendPhase.Scraping,
         BackendPhase.Stopping,
-    ) && !runtimeStatus.webUiActive
+    ) && !runtimeStatus.webUiActive && !runtimeStatus.runtimeOperationPending
 
     Column(
         modifier = Modifier
@@ -187,6 +187,7 @@ fun OverviewScreen(
                 }
                 OutlinedButton(
                     onClick = onOpenFullStudio,
+                    enabled = !runtimeStatus.runtimeOperationPending,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Icon(Icons.Outlined.Language, contentDescription = null)
@@ -258,7 +259,8 @@ fun DatasetsScreen(
     var showCreate by rememberSaveable { mutableStateOf(false) }
     var name by rememberSaveable { mutableStateOf("") }
     var requestedDatasetId by rememberSaveable { mutableStateOf<String?>(null) }
-    val runtimeBusy = runtimeStatus.webUiActive ||
+    val runtimeBusy = runtimeStatus.runtimeOperationPending ||
+        runtimeStatus.webUiActive ||
         runtimeStatus.phase in setOf(
             BackendPhase.Installing,
             BackendPhase.Starting,
@@ -415,7 +417,16 @@ fun ScraperScreen(
         "playwright-site",
     )
     val target = targetText.toIntOrNull()
-    val canStart = ready && !runtimeStatus.webUiActive && !installing && !scraping &&
+    val runtimeBusy = runtimeStatus.runtimeOperationPending ||
+        runtimeStatus.webUiActive ||
+        runtimeStatus.phase in setOf(
+            BackendPhase.Installing,
+            BackendPhase.Starting,
+            BackendPhase.Running,
+            BackendPhase.Scraping,
+            BackendPhase.Stopping,
+        )
+    val canStart = ready && !runtimeBusy && !installing && !scraping &&
         selectedDataset != null && query.isNotBlank() &&
         target != null && target in 1..2000 &&
         (!browserRequired || runtimeStatus.browserReady)
@@ -440,6 +451,7 @@ fun ScraperScreen(
             status = when {
                 installing -> "INSTALLING"
                 scraping -> "SCRAPING"
+                runtimeStatus.runtimeOperationPending -> "FINISHING"
                 ready -> "READY"
                 runtimeStatus.phase == BackendPhase.Failed -> "FAILED"
                 else -> "NOT INSTALLED"
@@ -472,8 +484,14 @@ fun ScraperScreen(
                     Text("Cancel scrape")
                 }
             }
+            runtimeStatus.runtimeOperationPending -> {
+                InfoPanel(
+                    "Finishing previous operation",
+                    "The PRoot child process is still shutting down. New scraping and installation actions stay disabled until it exits.",
+                )
+            }
             !ready -> {
-                Button(onClick = onInstallRuntime, enabled = !runtimeStatus.webUiActive, modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = onInstallRuntime, enabled = !runtimeBusy, modifier = Modifier.fillMaxWidth()) {
                     Text(if (runtimeStatus.phase == BackendPhase.Failed) "Retry full setup" else "Install All · PRoot + Core Engines")
                 }
             }
@@ -488,7 +506,7 @@ fun ScraperScreen(
                 )
 
                 if (!runtimeStatus.browserReady) {
-                    OutlinedButton(onClick = onInstallRuntime, enabled = !runtimeStatus.webUiActive, modifier = Modifier.fillMaxWidth()) {
+                    OutlinedButton(onClick = onInstallRuntime, enabled = !runtimeBusy, modifier = Modifier.fillMaxWidth()) {
                         Text("Retry Chromium / Playwright setup")
                     }
                 }
@@ -863,7 +881,7 @@ fun FullStudioScreen(
             if (!runtimeStatus.webUiActive) {
                 Button(
                     onClick = onStartWebUi,
-                    enabled = runtimeStatus.runtimeReady,
+                    enabled = runtimeStatus.runtimeReady && !runtimeStatus.runtimeOperationPending,
                     modifier = Modifier.weight(1f),
                 ) { Text("Launch Full Studio") }
             } else {
@@ -893,7 +911,8 @@ fun FullStudioScreen(
             )
             Button(
                 onClick = onInstallRuntime,
-                enabled = runtimeStatus.phase != BackendPhase.Installing,
+                enabled = runtimeStatus.phase != BackendPhase.Installing &&
+                    !runtimeStatus.runtimeOperationPending,
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
@@ -996,6 +1015,11 @@ fun FullStudioScreen(
                     if (webView === released) webView = null
                     released.destroy()
                 },
+            )
+        } else if (runtimeStatus.runtimeOperationPending) {
+            InfoPanel(
+                "Finishing previous operation",
+                "The PRoot child process is still shutting down. Full Studio will be available when it exits.",
             )
         } else {
             InfoPanel(

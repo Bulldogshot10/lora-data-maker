@@ -22,6 +22,7 @@ data class BackendStatus(
     val browserReady: Boolean = false,
     val engineReady: Boolean = false,
     val webUiActive: Boolean = false,
+    val runtimeOperationPending: Boolean = false,
 )
 
 object BackendState {
@@ -63,6 +64,10 @@ object BackendState {
                 engineReady = enginesInstalled,
             )
         }
+    }
+
+    fun setRuntimeOperationPending(pending: Boolean) {
+        mutable.update { it.copy(runtimeOperationPending = pending) }
     }
 
     fun setWebUiActive(active: Boolean, message: String? = null) {
