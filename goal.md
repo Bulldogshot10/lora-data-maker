@@ -884,3 +884,14 @@ The failure was introduced by the previous patch: shell variables inside Kotlin'
 
 ### Validation
 - Source-level concurrency hardening. New CI must pass Python/native tests, app JVM tests, NDK build, APK assembly, signer report and artifact upload. Physical handset stop/restart and cancel-during-download stress tests remain required.
+
+
+## Session checkpoint / handoff (2026-12-06, test and serialize runtime start guard)
+
+- Added a pure `shouldBlockRuntimeOperation` predicate and JVM regression tests for three states: cancellation requested but job incomplete; coroutine complete but guest PTY unreaped; and fully idle.
+- Marked `BackendService.onStartCommand` synchronized so a concurrent finalizer calling `stopServiceIfIdle` cannot race between the idle check and a new start request.
+- The actual guard still checks `Job.isCompleted`, not `isActive`, plus retained WebUI/scraper session handles.
+
+### Validation
+- Run #50 initially failed before Kotlin compilation because Gradle could not resolve Kotlin Gradle plugin `2.4.21`; the same commit series with the same plugin version passed in run #49. The Android job is being retried to distinguish a transient repository/network resolution failure from a persistent configuration issue.
+- This new test/synchronization patch requires its own fresh CI run before being considered validated.

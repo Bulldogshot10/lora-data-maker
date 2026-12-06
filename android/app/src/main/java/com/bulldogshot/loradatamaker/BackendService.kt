@@ -30,6 +30,14 @@ import java.security.MessageDigest
 import java.util.UUID
 import kotlin.coroutines.coroutineContext
 
+internal fun shouldBlockRuntimeOperation(
+    operationIncomplete: Boolean,
+    webUiIncomplete: Boolean,
+    webUiSessionPending: Boolean,
+    scraperSessionPending: Boolean,
+): Boolean =
+    operationIncomplete || webUiIncomplete || webUiSessionPending || scraperSessionPending
+
 class BackendService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     @Volatile
@@ -54,6 +62,7 @@ class BackendService : Service() {
         createNotificationChannel()
     }
 
+    @Synchronized
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
             ACTION_WEB_STOP -> {
@@ -561,11 +570,12 @@ class BackendService : Service() {
     }
 
     @Synchronized
-    private fun hasRuntimeWorkInFlight(): Boolean =
-        operation?.isCompleted == false ||
-            webUiJob?.isCompleted == false ||
-            webUiSession != null ||
-            scraperSession != null
+    private fun hasRuntimeWorkInFlight(): Boolean = shouldBlockRuntimeOperation(
+        operationIncomplete = operation?.isCompleted == false,
+        webUiIncomplete = webUiJob?.isCompleted == false,
+        webUiSessionPending = webUiSession != null,
+        scraperSessionPending = scraperSession != null,
+    )
 
     @Synchronized
     private fun stopServiceIfIdle() {
