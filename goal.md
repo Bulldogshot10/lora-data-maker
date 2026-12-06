@@ -731,3 +731,53 @@ The failure was introduced by the previous patch: shell variables inside Kotlin'
 1. Run the Android Native Core workflow on this commit and inspect Python/native tests, \`:app:testDebugUnitTest\`, and \`:app:assembleDebug\`.
 2. Confirm the new \`verify-installed-runtime\` stage appears in the next device trace and ends in \`stage_success\`.
 3. Confirm installer reaches \`installer_ready\` and writes \`.engines-ready\`; then test Full Studio and one scraper launch.
+
+
+## Session checkpoint / handoff (2026-12-06, full Android end-to-end audit and hardening)
+
+### Scope and baseline
+- Audited branch \`android/native-core\` at base commit \`d490b491b4bfa3368542a549ac53b75c5a64b85a\`; no branch switch or reset.
+- Read repo instructions, Android app/service/runtime, Compose navigation and WebView, native C++/JNI Dataset Manager, Python worker, build configuration, CI workflow, and Android architecture documentation.
+- Compared Android branch against \`main\`: Android branch already contains all \`main\` commits; Python WebUI/backend is bundled and exposed in Full Studio.
+- CI run #44 at base commit \`d490b49\` was green: Python tests, host C++ DatasetManager tests, Android NDK build, app JVM tests, and ARM64 debug APK assembly.
+- The user-provided trace \`DOC-20261206-WA0000.bin\` (4,117 events, timestamp 2026-12-06 06:42:48 WIB) came from the pre-\`d490b49\` APK commit \`1b0c44e\`. It shows first-time Debian install, Python scraper install, Chromium/Playwright smoke test, and core engine install all succeeded; the final old generic readiness exception came from \`BackendService.kt\` before the symlink readiness patch was present in the installed APK. That trace is not a test of the #44 build.
+
+### Confirmed audit findings and patches in this update
+- **Scraper staging leak on error/cancel:** \`runScraper\` cleaned its private Debian job directory only on success. Cleanup moved to \`finally\`, so completed, failed, and cancelled jobs all attempt cleanup; cleanup failures are logged without masking the original job result.
+- **Repeated Chromium install:** installer previously ran apt install + Playwright smoke test on every Install All retry. It now performs a guest-side Chromium/ChromeDriver/Playwright verification first, adopts a working installation, and installs/repairs packages only if verification fails.
+- **Stale engine readiness marker:** installer previously trusted \`.engines-ready\` without checking the executables/imports. It now verifies Python OpenCV/NumPy/ONNX/llama-cpp, WireProxy, libvips, and llama.cpp inside Debian before reusing the marker; failed checks clear the marker and enter the repair path.
+- **Fresh-install Python trace noise:** installer previously attempted the Python verification command even when \`.venv/bin/python\` did not exist, recording an expected exit 127. It now skips that probe when the venv path entry is absent and records \`stage_skipped\`; if a guest Python entry exists, it verifies imports and only then writes \`.scraper-ready\`. A failed venv is removed before recreating it.
+- **WebView origin not pinned to exact endpoint:** navigation/download handling previously accepted any localhost/127.0.0.1 port. It now accepts only \`http://127.0.0.1:8787\` with no URL credentials. New JVM tests cover accepted and rejected origins.
+- **WebView reconnect/lifecycle:** \`pageLoaded\` could survive a stop/restart because it was \`rememberSaveable\`; the reload loop now resets it on each server-state transition and the AndroidView \`onRelease\` stops/destroys the WebView and clears pending picker callbacks.
+- **Service teardown:** explicitly closes/cancels the WebUI process/session when Android destroys the foreground service.
+- **Runtime status after failure/cancel:** failure/cancellation status now preserves \`engineReady\` independently of the complete runtime flag.
+- **C++ signed-char warnings:** changed byte conversion loops to convert each \`char\` explicitly to \`unsigned char\`; byte semantics are unchanged.
+- **CI signing visibility:** added a step to print the APK certificate SHA-256 fingerprint into logs and the run summary.
+- Updated Android documentation and this checkpoint.
+
+### Critical release/update finding — no safe key migration yet
+- Extracted and inspected APK signing blocks (v2) from previous CI artifacts.
+- Run #43 artifact \`15959801150\` (commit \`1b0c44e\`, likely the APK that produced the user's 06:42 trace) has signer certificate SHA-256 \`0bc9802952f4e1fe24b6983ba3349c4c21d9a5f2052ce4f11983600e8dc03a98\`.
+- Run #44 artifact \`15961981828\` (commit \`d490b49\`) has signer certificate SHA-256 \`73b0de7d485315e8fcac91054b395b5c398a2b90456ee648039375e26513b8ef\`.
+- Earlier CI artifacts also had different fingerprints: run #41 \`15936870217\` = \`fbdf29599e9a0ee210930b160e547989d1393d3553898d6c1b6ffc67ba74e4bc\`; artifact \`15929102247\` = \`93ee03a807a6cab54b5c1cc0edb08622f45d4e618253cf31ad95288ebb967a51\`.
+- The current workflow builds debug APKs with a runner-local debug keystore that changes between fresh GitHub-hosted runners. Android will reject an APK whose signer certificate differs from the installed package. The private key for run #43 is not present in the repo or artifact and cannot be reconstructed from its public APK certificate. **Do not tell the user to uninstall or overwrite their installed build to install a different CI artifact; app-private Debian/data would be lost.**
+- The new workflow fingerprint step surfaces the identity. A stable future update channel still needs a persistent signing keystore stored as a GitHub Actions secret. This patch does not create or migrate that private signing key.
+
+### Validation to run for this audit commit
+- Python compile/tests and host C++ native tests.
+- Android Kotlin unit tests including \`StudioOriginTest\`, \`:core-native:externalNativeBuildDebug\`, and \`:app:assembleDebug\`.
+- Inspect complete logs, artifact existence, APK SHA-256, and signer fingerprint.
+- CI cannot verify real PRoot re-use, browser smoke, service cancellation cleanup, WebView downloads, or on-device upgrade signatures. Physical handset verification remains required. Do not claim the user's runtime issue is resolved from APK build alone.
+
+### Further review items / not yet proven
+- Physical handset rootfs layout when both legacy and OCI Debian rootfs directories coexist; new user trace points to the OCI layout, but does not prove whether a stale legacy rootfs also exists.
+- A stable signing key and safe one-time migration from the installed run #43 APK.
+- WebView authentication/cookie bridge behavior, document-picker upload for GGUF/WireGuard, ZIP download through DownloadManager, live browser scraping, WireGuard routing, and actual inference.
+- Native C++ Processing/AI modules still report adapter slots pending; full feature workflows remain routed through the Python Debian runtime and Full Studio.
+
+### Next steps
+1. Inspect audit commit's CI jobs and actual Gradle logs.
+2. Confirm APK artifact and certificate fingerprint are captured.
+3. Before asking the user to install any new artifact, settle a stable signing/migration plan. Never recommend uninstalling the currently installed app.
+4. Ask the user to retry only when the new signed APK can be installed without losing app data, or provide a tested data-export/import migration plan.
+5. Add any additional findings from new CI logs or handset trace to this checkpoint.

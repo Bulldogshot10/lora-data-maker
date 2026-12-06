@@ -63,11 +63,11 @@ The **Install All · PRoot + Core Engines** action provisions the full private r
 7. Build `llama-cpp-python` for the device, install the ARM64 llama.cpp CLI/server binaries, and run version checks.
 8. Download the pinned Linux ARM64 `wireproxy` v1.1.2 release binary, verify its SHA-256 checksum, and run its help smoke test for the optional per-scrape WireGuard proxy.
 
-The engine readiness marker is written only after the required installation checks pass. The installer reuses a verified Debian rootfs and installed runtimes on subsequent launches. WireProxy is installed from its upstream ARM64 release archive rather than compiled inside PRoot; this avoids the Go toolchain auto-download/build path.
+The engine readiness marker is written only after the required installation checks pass. On subsequent launches the installer executes guest-side smoke tests for existing Python, Chromium/Playwright, WireProxy, libvips, ONNX Runtime, and llama.cpp before reusing their markers. A stale marker no longer bypasses validation; failed checks trigger repair. WireProxy is installed from its upstream ARM64 release archive rather than compiled inside PRoot; this avoids the Go toolchain auto-download/build path.
 
 The installer creates a JSONL trace under app-private storage. Scraper and Settings screens provide **Share installer trace**. The trace records stage names, command summaries, start/end timestamps, duration, exit codes, PTY output, and exception stacks. Environment variables and API keys are not included.
 
-Android checks virtual-environment executables as rootfs entries without following guest absolute symlinks on the Android host. The final installer stage then verifies the Python executable, import set, readiness markers, WireProxy, libvips, and llama.cpp from inside Debian/PRoot before reporting success.
+Android checks virtual-environment executables as rootfs entries without following guest absolute symlinks on the Android host. The final installer stage then verifies the Python executable, import set, readiness markers, WireProxy, libvips, and llama.cpp from inside Debian/PRoot before reporting success. Browser packages are also reused only after a fresh Playwright launch smoke test. Scraper staging is removed from a `finally` block on success, failure, and cancellation.
 
 ### Debian alias fix
 
@@ -114,3 +114,10 @@ PRoot is user-space process/filesystem emulation under the app UID, not a hardwa
 ## Verification status
 
 CI can verify source tests and APK assembly, but it cannot verify Debian downloads, ARM64 runtime linking, Chromium startup, WebView networking, file uploads, WireGuard routing, or model inference on a physical handset. Those require on-device smoke testing. A passing APK build must not be treated as proof of all guest runtimes working on a device.
+
+
+## APK signing and updates
+
+The GitHub Actions workflow currently builds a **debug** APK. On a fresh GitHub-hosted runner, Android Gradle Plugin can generate a new debug keystore. Different CI runs can therefore produce APKs with different signing certificate fingerprints. Android will reject an APK with a different certificate as an in-place update; uninstalling first removes the app-private Debian rootfs and datasets.
+
+The workflow prints the APK certificate SHA-256 fingerprint in its run summary. Do not uninstall an existing app or clear its data to work around a signature mismatch. A stable update channel requires a persistent, privately stored signing keystore configured as an encrypted GitHub Actions secret; never commit a keystore or its password to this public repository. The currently installed build's private signing key cannot be reconstructed from its public APK certificate.

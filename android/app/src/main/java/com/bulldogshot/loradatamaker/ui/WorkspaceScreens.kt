@@ -66,6 +66,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.delay
+import java.net.URI
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -79,6 +80,14 @@ import com.bulldogshot.loradatamaker.BackendPhase
 import com.bulldogshot.loradatamaker.BackendStatus
 import com.bulldogshot.loradatamaker.WorkspaceUiState
 import com.bulldogshot.loradatamaker.core.DatasetSummary
+
+internal fun isAllowedStudioOrigin(rawUrl: String): Boolean {
+    val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return false
+    return uri.scheme.equals("http", ignoreCase = true) &&
+        uri.host == "127.0.0.1" &&
+        uri.port == 8787 &&
+        uri.userInfo == null
+}
 
 @Composable
 fun OverviewScreen(
@@ -792,18 +801,19 @@ fun FullStudioScreen(
     var pageLoaded by rememberSaveable { mutableStateOf(false) }
 
     LaunchedEffect(runtimeStatus.webUiActive) {
+        pageLoaded = false
         if (runtimeStatus.webUiActive) {
             repeat(12) {
+                if (pageLoaded) return@LaunchedEffect
                 delay(1000)
                 if (!pageLoaded) webView?.reload()
             }
+        } else {
+            webView?.stopLoading()
         }
     }
     DisposableEffect(Unit) {
         onDispose {
-            webView?.stopLoading()
-            webView?.destroy()
-            webView = null
             pendingFileCallback?.onReceiveValue(null)
             pendingFileCallback = null
         }
@@ -896,6 +906,14 @@ fun FullStudioScreen(
                             }
                         }
                         setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
+                            if (!isAllowedStudioOrigin(url)) {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    "Blocked download outside the local Full Studio server.",
+                                    android.widget.Toast.LENGTH_LONG,
+                                ).show()
+                                return@setDownloadListener
+                            }
                             runCatching {
                                 val request = DownloadManager.Request(Uri.parse(url))
                                     .setTitle(URLUtil.guessFileName(url, contentDisposition, mimeType))
@@ -926,12 +944,11 @@ fun FullStudioScreen(
                                 view: WebView,
                                 request: WebResourceRequest,
                             ): Boolean {
-                                val host = request.url.host
-                                return host != "127.0.0.1" && host != "localhost"
+                                return !isAllowedStudioOrigin(request.url.toString())
                             }
 
                             override fun onPageFinished(view: WebView, url: String) {
-                                pageLoaded = url.startsWith("http://127.0.0.1:8787")
+                                pageLoaded = isAllowedStudioOrigin(url)
                             }
                         }
                         webView = this
@@ -940,6 +957,13 @@ fun FullStudioScreen(
                 },
                 update = { view ->
                     if (view.url.isNullOrBlank()) view.loadUrl("http://127.0.0.1:8787")
+                },
+                onRelease = { released ->
+                    released.stopLoading()
+                    pendingFileCallback?.onReceiveValue(null)
+                    pendingFileCallback = null
+                    if (webView === released) webView = null
+                    released.destroy()
                 },
             )
         } else {

@@ -158,7 +158,8 @@ std::string DatasetManager::create_json(const std::string& name) {
         if (name.empty() || name.size() > 240U) {
             throw std::invalid_argument("Dataset name must contain 1 to 240 UTF-8 bytes.");
         }
-        for (const unsigned char ch : name) {
+        for (const char raw_character : name) {
+            const auto ch = static_cast<unsigned char>(raw_character);
             if (ch < 0x20U || ch == 0x7fU) {
                 throw std::invalid_argument("Dataset name cannot contain control characters.");
             }

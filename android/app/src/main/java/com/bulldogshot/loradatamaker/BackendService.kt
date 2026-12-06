@@ -178,7 +178,11 @@ class BackendService : Service() {
             )
         } catch (cancelled: CancellationException) {
             trace.record("installer_cancelled", "install")
-            BackendState.setRuntimeStatus(app.runtime.isReady(), app.runtime.isBrowserReady())
+            BackendState.setRuntimeStatus(
+                app.runtime.isReady(),
+                app.runtime.isBrowserReady(),
+                app.runtime.isEngineReady(),
+            )
             BackendState.set(
                 if (app.runtime.isReady()) BackendPhase.Ready else BackendPhase.Missing,
                 "Installer cancelled by user.",
@@ -186,7 +190,11 @@ class BackendService : Service() {
             throw cancelled
         } catch (error: Exception) {
             trace.failure("install", error)
-            BackendState.setRuntimeStatus(app.runtime.isReady(), app.runtime.isBrowserReady())
+            BackendState.setRuntimeStatus(
+                app.runtime.isReady(),
+                app.runtime.isBrowserReady(),
+                app.runtime.isEngineReady(),
+            )
             BackendState.set(
                 BackendPhase.Failed,
                 "Debian scraper installation failed.",
@@ -467,10 +475,6 @@ class BackendService : Service() {
             }
 
             val failures = result.optJSONArray("failures")?.length() ?: 0
-            runCatching { app.runtime.cleanupScraperJob(jobId) }
-                .onFailure {
-                    BackendState.appendLog("WARNING: scraper staging cleanup failed: " + it.message)
-                }
             BackendState.finishScrape(
                 "Scrape complete. Imported " + imported.imported +
                     " images; skipped " + imported.skipped +
@@ -487,8 +491,15 @@ class BackendService : Service() {
             )
             BackendState.appendLog("ERROR: " + error.stackTraceToString())
         } finally {
-            session?.close()
+            runCatching { session?.close() }
+                .onFailure {
+                    BackendState.appendLog("WARNING: scraper process cleanup failed: " + it.message)
+                }
             scraperSession = null
+            runCatching { app.runtime.cleanupScraperJob(jobId) }
+                .onFailure {
+                    BackendState.appendLog("WARNING: scraper staging cleanup failed: " + it.message)
+                }
             if (operation === coroutineContext[Job]) operation = null
             if (webUiJob?.isActive != true) {
                 stopForeground(STOP_FOREGROUND_REMOVE)
@@ -586,6 +597,8 @@ class BackendService : Service() {
     override fun onDestroy() {
         operation?.cancel()
         scraperSession?.close()
+        webUiSession?.close()
+        webUiJob?.cancel()
         app.runtime.cancelCurrentCommand()
         scope.cancel()
         super.onDestroy()

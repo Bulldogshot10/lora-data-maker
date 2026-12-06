@@ -138,15 +138,30 @@ class DebianRuntime(
         }
 
         onOutput("Checking the Python scraper environment…")
-        val pythonCheck = runGuestScript(
-            "verify-python-scraper",
-            "/opt/lora-data-maker/.venv/bin/python -c \"import PIL, requests; import playwright; print('Python scraper imports OK')\"",
-            trace,
-            onOutput,
-            allowMissing = true,
-        )
-        val pythonAlreadyReady =
-            File(rootfs, "opt/lora-data-maker/.scraper-ready").isFile && pythonCheck == 0
+        val scraperMarker = File(rootfs, "opt/lora-data-maker/.scraper-ready")
+        scraperMarker.delete()
+        val pythonPath = File(rootfs, "opt/lora-data-maker/.venv/bin/python")
+        val pythonCheck = if (pathEntryExistsWithoutFollowingLinks(pythonPath)) {
+            runGuestScript(
+                "verify-python-scraper",
+                """
+                    set -eu
+                    /opt/lora-data-maker/.venv/bin/python -c "import PIL, requests, playwright; print('Python scraper imports OK')"
+                    touch /opt/lora-data-maker/.scraper-ready
+                """.trimIndent(),
+                trace,
+                onOutput,
+                allowMissing = true,
+            )
+        } else {
+            trace.record(
+                "stage_skipped",
+                "verify-python-scraper",
+                mapOf("reason" to "Python virtual environment executable is absent"),
+            )
+            -1
+        }
+        val pythonAlreadyReady = pythonCheck == 0 && scraperMarker.isFile
 
         if (pythonAlreadyReady) {
             trace.record(
@@ -161,6 +176,7 @@ class DebianRuntime(
                 set -e
                 export DEBIAN_FRONTEND=noninteractive
                 rm -f /opt/lora-data-maker/.scraper-ready
+                rm -rf /opt/lora-data-maker/.venv
                 apt-get update
                 apt-get install -y --no-install-recommends python3 python3-venv python3-pip python3-opencv python3-numpy ca-certificates curl libjpeg62-turbo zlib1g libopencv-dev libvips-dev libvips-tools libopenblas0 libgomp1
                 python3 --version
@@ -174,32 +190,83 @@ class DebianRuntime(
                 .requireSuccess("Python scraper installation")
         }
 
-        onOutput("Installing and smoke-testing Debian Chromium…")
-        File(rootfs, "opt/lora-data-maker/.browser-ready").delete()
-        val browserSetup = """
-            set -e
-            export DEBIAN_FRONTEND=noninteractive
-            apt-get update
-            apt-get install -y --no-install-recommends chromium chromium-driver
-            ln -sf /usr/bin/chromium /usr/local/bin/chromium-browser
-            ln -sf /usr/bin/chromedriver /usr/local/bin/chromedriver
-            command -v chromium
-            command -v chromedriver
+        val browserMarker = File(rootfs, "opt/lora-data-maker/.browser-ready")
+        val browserBinariesPresent =
+            pathEntryExistsWithoutFollowingLinks(File(rootfs, "usr/bin/chromium")) &&
+                pathEntryExistsWithoutFollowingLinks(File(rootfs, "usr/bin/chromedriver"))
+        val browserVerification = """
+            set -eu
+            test -x /usr/bin/chromium
+            test -x /usr/bin/chromedriver
             chromium --version
-            /opt/lora-data-maker/.venv/bin/python -c "from playwright.sync_api import sync_playwright; p = sync_playwright().start(); b = p.chromium.launch(headless=True, executable_path='/usr/bin/chromium', args=['--no-sandbox', '--disable-dev-shm-usage', '--disable-gpu']); page = b.new_page(); page.goto('about:blank'); print('Playwright Chromium smoke test passed'); b.close(); p.stop()"
+            chromedriver --version
+            /opt/lora-data-maker/.venv/bin/python - <<'PY'
+            from playwright.sync_api import sync_playwright
+
+            with sync_playwright() as playwright:
+                browser = playwright.chromium.launch(
+                    headless=True,
+                    executable_path="/usr/bin/chromium",
+                    args=["--no-sandbox", "--disable-dev-shm-usage", "--disable-gpu"],
+                )
+                try:
+                    page = browser.new_page()
+                    page.goto("about:blank")
+                    print("Playwright Chromium smoke test passed")
+                finally:
+                    browser.close()
+            PY
             touch /opt/lora-data-maker/.browser-ready
         """.trimIndent()
-        val browserExit = runGuestScript(
-            "install-chromium-and-playwright",
-            browserSetup,
-            trace,
-            onOutput,
-            allowMissing = true,
-        )
-        if (browserExit == 0 && isBrowserReady()) {
-            onOutput("Debian Chromium and Playwright are ready.")
+        val existingBrowserCheck = if (browserBinariesPresent) {
+            runGuestScript(
+                "verify-existing-chromium-playwright",
+                browserVerification,
+                trace,
+                onOutput,
+                allowMissing = true,
+            )
         } else {
-            onOutput("Chromium setup did not pass (exit $browserExit). Non-browser scraper backends remain available.")
+            trace.record(
+                "stage_skipped",
+                "verify-existing-chromium-playwright",
+                mapOf("reason" to "Debian Chromium binaries are absent"),
+            )
+            -1
+        }
+
+        if (existingBrowserCheck == 0 && isBrowserReady()) {
+            trace.record(
+                "stage_reused",
+                "install-chromium-and-playwright",
+                mapOf("reason" to "Chromium and Playwright guest smoke test passed"),
+            )
+            onOutput("Reusing the verified Debian Chromium and Playwright runtime…")
+        } else {
+            browserMarker.delete()
+            onOutput("Installing and smoke-testing Debian Chromium…")
+            val browserSetup = """
+                set -e
+                export DEBIAN_FRONTEND=noninteractive
+                apt-get update
+                apt-get install -y --no-install-recommends chromium chromium-driver
+                ln -sf /usr/bin/chromium /usr/local/bin/chromium-browser
+                ln -sf /usr/bin/chromedriver /usr/local/bin/chromedriver
+                $browserVerification
+            """.trimIndent()
+            val browserExit = runGuestScript(
+                "install-chromium-and-playwright",
+                browserSetup,
+                trace,
+                onOutput,
+                allowMissing = true,
+            )
+            if (browserExit == 0 && isBrowserReady()) {
+                onOutput("Debian Chromium and Playwright are ready.")
+            } else {
+                browserMarker.delete()
+                onOutput("Chromium setup did not pass (exit $browserExit). Non-browser scraper backends remain available.")
+            }
         }
 
         onOutput("Installing OpenCV, libvips, ONNX Runtime, and llama.cpp…")
@@ -255,11 +322,43 @@ class DebianRuntime(
             touch /opt/lora-data-maker/.engines-ready
             rm -f "${'$'}LLAMA_ARCHIVE"
         """.trimIndent()
-        if (isEngineReady()) {
-            trace.record("stage_reused", "install-core-engines", mapOf("reason" to "engine readiness marker exists"))
-            onOutput("Reusing the installed OpenCV, libvips, ONNX Runtime, and llama.cpp engines…")
+        val engineMarker = File(rootfs, "opt/lora-data-maker/.engines-ready")
+        val engineVerification = """
+            set -eu
+            /opt/lora-data-maker/.venv/bin/python -c "import cv2, numpy, onnxruntime, llama_cpp"
+            wireproxy --help >/dev/null
+            vips --version >/dev/null
+            llama-cli --version >/dev/null
+            llama-server --version >/dev/null
+            touch /opt/lora-data-maker/.engines-ready
+        """.trimIndent()
+        val existingEngineCheck = if (engineMarker.isFile) {
+            runGuestScript(
+                "verify-existing-core-engines",
+                engineVerification,
+                trace,
+                onOutput,
+                allowMissing = true,
+            )
         } else {
-            File(rootfs, "opt/lora-data-maker/.engines-ready").delete()
+            trace.record(
+                "stage_skipped",
+                "verify-existing-core-engines",
+                mapOf("reason" to "Core engine readiness marker is absent"),
+            )
+            -1
+        }
+
+        if (existingEngineCheck == 0 && isEngineReady()) {
+            trace.record(
+                "stage_reused",
+                "install-core-engines",
+                mapOf("reason" to "OpenCV, ONNX Runtime, WireProxy, libvips, and llama.cpp guest checks passed"),
+            )
+            onOutput("Reusing the verified OpenCV, libvips, ONNX Runtime, WireProxy, and llama.cpp engines…")
+        } else {
+            engineMarker.delete()
+            onOutput("Installing or repairing the core engines…")
             runGuestScript("install-core-engines", engineSetup, trace, onOutput)
                 .requireSuccess("Core engine installation")
             check(isEngineReady()) { "Core engine readiness marker was not created." }

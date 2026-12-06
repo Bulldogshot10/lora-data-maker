@@ -100,6 +100,23 @@ jobs:
             :app:testDebugUnitTest \
             :app:assembleDebug
 
+      - name: Report APK signing certificate
+        run: |
+          APK="android/app/build/outputs/apk/debug/app-debug.apk"
+          APKSIGNER="$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -n 1)"
+          test -n "$APKSIGNER"
+          CERT_OUTPUT="$("$APKSIGNER" verify --verbose --print-certs "$APK")"
+          printf '%s\\n' "$CERT_OUTPUT"
+          FINGERPRINT="$(printf '%s\\n' "$CERT_OUTPUT" | sed -n 's/.*Signer #1 certificate SHA-256 digest: //p' | head -n 1)"
+          test -n "$FINGERPRINT"
+          {
+            echo "### APK signing identity"
+            echo
+            echo "SHA-256 certificate: $FINGERPRINT"
+            echo
+            echo "Debug artifacts from different GitHub-hosted runs may use different debug certificates. Android cannot install an artifact as an update when its certificate differs from the currently installed APK."
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload arm64 debug APK
         uses: actions/upload-artifact@v4
         with:
