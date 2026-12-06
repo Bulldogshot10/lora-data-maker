@@ -50,7 +50,7 @@ jobs:
 
       - name: Build and run native DatasetManager tests
         run: |
-          g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion \
+          g++ -std=c++20 -O2 -Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion -pthread \
             -Iandroid/core-native/src/main/cpp/include \
             tests/native_core_dataset_test.cpp \
             android/core-native/src/main/cpp/src/dataset_manager.cpp \

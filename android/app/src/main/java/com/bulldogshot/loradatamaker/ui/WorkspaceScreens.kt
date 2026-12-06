@@ -245,6 +245,7 @@ fun OverviewScreen(
 
 @Composable
 fun DatasetsScreen(
+    runtimeStatus: BackendStatus,
     datasets: List<DatasetSummary>,
     loading: Boolean,
     creating: Boolean,
@@ -257,12 +258,25 @@ fun DatasetsScreen(
     var showCreate by rememberSaveable { mutableStateOf(false) }
     var name by rememberSaveable { mutableStateOf("") }
     var requestedDatasetId by rememberSaveable { mutableStateOf<String?>(null) }
+    val runtimeBusy = runtimeStatus.webUiActive ||
+        runtimeStatus.phase in setOf(
+            BackendPhase.Installing,
+            BackendPhase.Starting,
+            BackendPhase.Running,
+            BackendPhase.Scraping,
+            BackendPhase.Stopping,
+        )
+    val datasetMutationsEnabled = !runtimeBusy &&
+        importingDatasetId == null &&
+        !creating
     val picker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments(),
     ) { selected ->
         val datasetId = requestedDatasetId
         requestedDatasetId = null
-        if (datasetId != null && selected.isNotEmpty()) onImport(datasetId, selected)
+        if (datasetId != null && selected.isNotEmpty() && datasetMutationsEnabled) {
+            onImport(datasetId, selected)
+        }
     }
 
     Column(
@@ -278,7 +292,10 @@ fun DatasetsScreen(
             IconButton(onClick = onRefresh) {
                 Icon(Icons.Outlined.Refresh, contentDescription = "Refresh datasets")
             }
-            Button(onClick = { name = ""; showCreate = true }) {
+            Button(
+                onClick = { name = ""; showCreate = true },
+                enabled = datasetMutationsEnabled,
+            ) {
                 Icon(Icons.Outlined.Add, contentDescription = null)
                 Spacer(Modifier.size(6.dp))
                 Text("New")
@@ -286,6 +303,12 @@ fun DatasetsScreen(
         }
 
         if (error != null) Text(error, color = MaterialTheme.colorScheme.error)
+        if (runtimeBusy) {
+            InfoPanel(
+                "Dataset edits paused",
+                "Stop the active scraper, pipeline, or Full Studio session before creating or importing images.",
+            )
+        }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
 
         if (datasets.isEmpty() && !loading) {
@@ -303,6 +326,7 @@ fun DatasetsScreen(
                     DatasetCard(
                         dataset = dataset,
                         importing = importingDatasetId == dataset.id,
+                        mutationEnabled = datasetMutationsEnabled,
                         onImport = {
                             requestedDatasetId = dataset.id
                             picker.launch(arrayOf("image/*"))
@@ -341,7 +365,7 @@ fun DatasetsScreen(
                         onCreate(name.trim())
                         showCreate = false
                     },
-                    enabled = name.isNotBlank() && !creating,
+                    enabled = name.isNotBlank() && datasetMutationsEnabled,
                 ) {
                     if (creating) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
                     else Text("Create")
@@ -1135,6 +1159,7 @@ private fun InfoPanel(title: String, body: String) {
 private fun DatasetCard(
     dataset: DatasetSummary,
     importing: Boolean,
+    mutationEnabled: Boolean,
     onImport: () -> Unit,
 ) {
     Card(
@@ -1161,7 +1186,7 @@ private fun DatasetCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            OutlinedButton(onClick = onImport, enabled = !importing) {
+            OutlinedButton(onClick = onImport, enabled = mutationEnabled && !importing) {
                 if (importing) CircularProgressIndicator(Modifier.size(15.dp), strokeWidth = 2.dp)
                 else Text("Add images")
             }

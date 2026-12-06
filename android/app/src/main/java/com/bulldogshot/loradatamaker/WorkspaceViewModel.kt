@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.bulldogshot.loradatamaker.core.CoreCapabilities
 import com.bulldogshot.loradatamaker.core.DatasetSummary
 import com.bulldogshot.loradatamaker.core.NativeCoreRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -98,26 +99,50 @@ class WorkspaceViewModel(
                     message = "Importing images with the native Dataset Manager…",
                 )
             }
-            runCatching { repository.importRawImages(datasetId, uris) }
-                .onSuccess { result ->
-                    val refreshed = repository.listDatasets()
+            try {
+                val result = repository.importRawImages(datasetId, uris)
+                val refreshed = try {
+                    repository.listDatasets()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
                     mutableState.update {
                         it.copy(
                             importingDatasetId = null,
-                            datasets = refreshed,
-                            message = "Imported " + result.imported + " images; skipped " +
-                                result.skipped + ".",
+                            message = "Images imported; dataset list refresh failed.",
+                            error = "Import succeeded (" + result.imported +
+                                " imported, " + result.skipped + " skipped), but refreshing the dataset list failed: " +
+                                (error.message ?: error.javaClass.simpleName),
                         )
                     }
+                    return@launch
                 }
-                .onFailure { error ->
-                    mutableState.update {
-                        it.copy(
-                            importingDatasetId = null,
-                            error = error.message ?: "Image import failed.",
-                        )
-                    }
+
+                mutableState.update {
+                    it.copy(
+                        importingDatasetId = null,
+                        datasets = refreshed,
+                        message = "Imported " + result.imported + " images; skipped " +
+                            result.skipped + ".",
+                        error = null,
+                    )
                 }
+            } catch (cancelled: CancellationException) {
+                mutableState.update {
+                    it.copy(
+                        importingDatasetId = null,
+                        message = "Image import cancelled.",
+                    )
+                }
+                throw cancelled
+            } catch (error: Exception) {
+                mutableState.update {
+                    it.copy(
+                        importingDatasetId = null,
+                        error = error.message ?: "Image import failed.",
+                    )
+                }
+            }
         }
     }
 }

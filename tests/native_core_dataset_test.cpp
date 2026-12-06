@@ -1,5 +1,6 @@
 #include "ldm/core/dataset_manager.hpp"
 
+#include <atomic>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -7,6 +8,7 @@
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#include <thread>
 #include <vector>
 
 namespace fs = std::filesystem;
@@ -55,11 +57,58 @@ int main() {
         const std::string bad_id = manager.import_raw_images_json("../escape", {image});
         expect(bad_id.find("\"ok\":false") != std::string::npos, "unsafe dataset id accepted");
 
+        constexpr std::size_t worker_count = 4U;
+        constexpr std::size_t images_per_worker = 8U;
+        std::vector<std::string> concurrent_results(worker_count);
+        std::vector<std::thread> importers;
+        std::atomic<bool> concurrent_reads_ok{true};
+
+        std::thread reader([&manager, &concurrent_reads_ok]() {
+            for (std::size_t index = 0; index < 100U; ++index) {
+                const std::string snapshot = manager.list_json();
+                if (snapshot.find("\"ok\":true") == std::string::npos) {
+                    concurrent_reads_ok.store(false);
+                }
+            }
+        });
+
+        for (std::size_t index = 0; index < worker_count; ++index) {
+            importers.emplace_back([&, index]() {
+                const std::vector<fs::path> batch(images_per_worker, image);
+                concurrent_results[index] = manager.import_raw_images_json(id, batch);
+            });
+        }
+        for (auto& importer : importers) importer.join();
+        reader.join();
+
+        expect(concurrent_reads_ok.load(), "concurrent dataset listing failed");
+        for (const auto& result : concurrent_results) {
+            expect(result.find("\"ok\":true") != std::string::npos,
+                   "concurrent native import failed");
+            expect(result.find("\"imported\":8") != std::string::npos,
+                   "concurrent native import lost an image");
+        }
+
+        const std::string concurrent_listed = manager.list_json();
+        expect(concurrent_listed.find("\"raw_count\":33") != std::string::npos,
+               "concurrent imports were lost from dataset listing");
+
         std::size_t raw_files = 0;
         for (const auto& entry : fs::directory_iterator(root / id / "raw")) {
             if (entry.is_regular_file()) ++raw_files;
         }
-        expect(raw_files == 1U, "unexpected raw file count");
+        expect(raw_files == 33U, "unexpected raw file count after concurrent imports");
+
+        std::ifstream index_stream(root / id / "images.jsonl", std::ios::binary);
+        expect(static_cast<bool>(index_stream), "dataset image index is missing");
+        std::size_t index_rows = 0;
+        std::string index_row;
+        while (std::getline(index_stream, index_row)) {
+            expect(index_row.starts_with("{\"image_id\":"),
+                   "dataset image index contains a malformed row");
+            ++index_rows;
+        }
+        expect(index_rows == 33U, "dataset image index lost or interleaved records");
 
         std::error_code cleanup;
         fs::remove_all(root, cleanup);

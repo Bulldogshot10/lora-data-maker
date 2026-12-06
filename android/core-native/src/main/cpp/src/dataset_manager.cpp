@@ -122,6 +122,7 @@ DatasetSummary DatasetManager::read_summary(const fs::path& path) const {
 }
 
 std::string DatasetManager::list_json() const {
+    const std::lock_guard<std::mutex> lock(mutex_);
     try {
         std::vector<DatasetSummary> rows;
         for (const auto& entry : fs::directory_iterator(projects_root_)) {
@@ -153,6 +154,7 @@ std::string DatasetManager::list_json() const {
 }
 
 std::string DatasetManager::create_json(const std::string& name) {
+    const std::lock_guard<std::mutex> lock(mutex_);
     fs::path created_path;
     try {
         if (name.empty() || name.size() > 240U) {
@@ -201,6 +203,7 @@ std::string DatasetManager::import_raw_images_json(
     const std::string& dataset_id,
     const std::vector<fs::path>& source_files
 ) {
+    const std::lock_guard<std::mutex> lock(mutex_);
     std::vector<fs::path> created_files;
     fs::path index_path;
     std::uintmax_t original_index_size = 0;

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <filesystem>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -31,6 +32,7 @@ private:
     void ensure_dataset_layout(const std::filesystem::path& path) const;
 
     std::filesystem::path projects_root_;
+    mutable std::mutex mutex_;
 };
 
 }  // namespace ldm::core

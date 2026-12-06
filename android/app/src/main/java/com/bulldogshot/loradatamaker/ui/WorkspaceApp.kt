@@ -187,6 +187,7 @@ fun WorkspaceApp(
                 }
                 entry<DatasetsDestination> {
                     DatasetsScreen(
+                        runtimeStatus = runtimeStatus,
                         datasets = state.datasets,
                         loading = state.loading,
                         creating = state.creatingDataset,

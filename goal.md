@@ -895,3 +895,31 @@ The failure was introduced by the previous patch: shell variables inside Kotlin'
 ### Validation
 - Run #50 initially failed before Kotlin compilation because Gradle could not resolve Kotlin Gradle plugin `2.4.21`; the same commit series with the same plugin version passed in run #49. The Android job is being retried to distinguish a transient repository/network resolution failure from a persistent configuration issue.
 - This new test/synchronization patch requires its own fresh CI run before being considered validated.
+
+
+## Session checkpoint / handoff (2026-12-06, end-to-end Android/native dataset concurrency and UI-state fixes)
+
+### Confirmed issues
+- Kotlin calls native repository methods from `Dispatchers.IO`; `DatasetManager` had no mutex even though listing, creation, and image import access shared directories and `images.jsonl`.
+- Dataset create/import actions remained enabled while scraper, dataset pipeline, or Full Studio could be using the same app-private workspace.
+- `WorkspaceViewModel.importImages()` could leave `importingDatasetId` stuck forever when image import succeeded but the subsequent `listDatasets()` refresh threw inside the original `Result.onSuccess` callback.
+- The current Android branch does not wire the previously documented website-login WebView/cookie transfer into the APK. The Python endpoint and cookie-seed reader remain, but the Android UI, per-install token, and POST caller are absent.
+
+### Patch prepared
+- Added a mutex to `DatasetManager` around list/create/import and a multithreaded regression with concurrent imports and reads; the test expects all 33 image files and all 33 JSONL rows to survive.
+- Added `-pthread` to the host C++ test compile command.
+- Dataset UI create/import controls now pause while the PRoot runtime or Full Studio is active; the picker result checks the state again before starting import.
+- Refactored `WorkspaceViewModel.importImages()` so refresh failure after a successful import clears the spinner and reports that images were imported but the list refresh failed. Cancellation also clears the state and propagates.
+- Documented the missing Android website-login/cookie transfer path explicitly as unavailable.
+
+### Validation status
+- Baseline before this patch: run #51 (`47591970499`, head `3a800fa0f78434984ae2ec6dfae5fc11a3189ace`) succeeded. Python tests: **422 passed, 2 skipped, 1 deselected**. Native DatasetManager test passed. NDK external build, Android unit tests, APK assembly, signer report, and artifact upload passed.
+- Baseline APK artifact ID: `15962749653`. APK V2 certificate SHA-256: `63403e21e955b1199235df8e8f32172618e6bef8dc3318c5214bac161e8c61fa`.
+- The concurrency/import-state patch has not yet been committed or run through CI at the time of this checkpoint. Do not mark it validated until a fresh CI run passes.
+- Physical-device verification remains outstanding for installer reuse, runtime cancellation/restart, scrape/import, Full Studio, file picker uploads/downloads, WireGuard, and actual inference.
+
+### Next steps
+1. Commit the prepared blobs as a single commit on the existing `android/native-core` branch using an expected-HEAD lease.
+2. Inspect the fresh CI run logs; require Python tests, concurrent native test, NDK build, app unit tests, APK assemble, signer report, and artifact upload to pass.
+3. Keep Android website-login/cookie transfer marked not implemented until the app-side UI/token/transfer flow is restored and device-tested.
+4. Do not uninstall or clear app data to work around debug certificate mismatch.
